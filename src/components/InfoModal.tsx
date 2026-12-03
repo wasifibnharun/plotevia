@@ -1,9 +1,15 @@
+import { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 import { usePlotLabStore, type ModalKind } from '../app/store';
 import { APP_NAME, APP_TAGLINE, APP_VERSION, PRIVACY_STATEMENT, REPO_URL } from '../config/brand';
 
 export function InfoModal({ kind }: { kind: Extract<ModalKind, 'about' | 'privacy' | 'help' | 'license'> }) {
   const setModal = usePlotLabStore((s) => s.setModal);
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    closeBtnRef.current?.focus();
+  }, []);
 
   const titles = {
     about: `About ${APP_NAME}`,
@@ -25,6 +31,7 @@ export function InfoModal({ kind }: { kind: Extract<ModalKind, 'about' | 'privac
             {titles[kind]}
           </h2>
           <button
+            ref={closeBtnRef}
             type="button"
             aria-label="Close dialog"
             onClick={() => setModal(null)}

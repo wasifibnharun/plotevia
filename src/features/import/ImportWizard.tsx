@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertCircle,
   AlertTriangle,
@@ -63,6 +63,11 @@ export function ImportWizard() {
 
   const abortRef = useRef<AbortController | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    closeBtnRef.current?.focus();
+  }, []);
 
   const activeSheet = parsed?.sheets[sheetIdx];
 
@@ -289,6 +294,7 @@ export function ImportWizard() {
             </p>
           </div>
           <button
+            ref={closeBtnRef}
             type="button"
             aria-label="Close import dialog"
             onClick={handleCancel}
@@ -622,7 +628,12 @@ export function ImportWizard() {
               </div>
 
               {/* Preview Table (first 8 rows) */}
-              <div className="overflow-x-auto rounded-lg border border-[var(--border-subtle)]">
+              <div
+                tabIndex={0}
+                role="region"
+                aria-label="Import data preview"
+                className="overflow-x-auto rounded-lg border border-[var(--border-subtle)]"
+              >
                 <table className="w-full border-collapse text-left text-xs">
                   <thead>
                     <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-surface-2)]">

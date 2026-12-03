@@ -142,6 +142,8 @@ export function TopBar() {
 
         <button
           type="button"
+          aria-label="Import"
+          title="Import data"
           onClick={() => setModal('import')}
           className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-xs font-medium hover:border-[var(--accent)]"
         >
@@ -151,6 +153,8 @@ export function TopBar() {
 
         <button
           type="button"
+          aria-label="New"
+          title="New blank project"
           onClick={() => void startBlank()}
           className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-xs font-medium hover:border-[var(--accent)]"
         >
@@ -169,6 +173,8 @@ export function TopBar() {
         />
         <button
           type="button"
+          aria-label="Open"
+          title="Open .plotlab.json project"
           onClick={() => fileInputRef.current?.click()}
           className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-xs font-medium hover:border-[var(--accent)]"
         >
@@ -178,6 +184,8 @@ export function TopBar() {
 
         <button
           type="button"
+          aria-label="Save"
+          title="Save .plotlab.json (Ctrl+S)"
           data-testid="save-project-btn"
           onClick={handleSaveProject}
           className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-xs font-medium hover:border-[var(--accent)]"
