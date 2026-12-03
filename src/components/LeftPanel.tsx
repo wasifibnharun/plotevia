@@ -3,6 +3,8 @@ import { FilePlus2, FlaskConical, Upload } from 'lucide-react';
 import { usePlotLabStore, type PanelTab } from '../app/store';
 import { EXAMPLE_REGISTRY, type ExampleId } from '../domain/examples';
 import { FitPanel } from '../features/analysis/FitPanel';
+import { SeriesPanel } from '../features/chart/SeriesPanel';
+import { StylePanel } from '../features/chart/StylePanel';
 
 const DESKTOP_TABS: Array<{ id: PanelTab; label: string }> = [
   { id: 'data', label: 'Data' },
@@ -14,12 +16,9 @@ const DESKTOP_TABS: Array<{ id: PanelTab; label: string }> = [
 export function LeftPanel({ includePlotTab = false }: { includePlotTab?: boolean }) {
   const activeTab = usePlotLabStore((s) => s.activeTab);
   const setActiveTab = usePlotLabStore((s) => s.setActiveTab);
-  const project = usePlotLabStore((s) => s.project);
   const loadExample = usePlotLabStore((s) => s.loadExample);
   const startBlank = usePlotLabStore((s) => s.startBlank);
   const setModal = usePlotLabStore((s) => s.setModal);
-  const commitProjectChange = usePlotLabStore((s) => s.commitProjectChange);
-  const applyChartThemePalette = usePlotLabStore((s) => s.applyChartThemePalette);
 
   const tabs = includePlotTab ? [{ id: 'plot' as PanelTab, label: 'Plot' }, ...DESKTOP_TABS] : DESKTOP_TABS;
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
@@ -134,75 +133,11 @@ export function LeftPanel({ includePlotTab = false }: { includePlotTab?: boolean
           </div>
         )}
 
-        {activeTab === 'series' && (
-          <div className="space-y-3 text-xs">
-            <h2 className="font-semibold uppercase tracking-wide text-[var(--text-muted)]">
-              Active Series ({project.series.length})
-            </h2>
-            {project.series.map((s) => (
-              <div key={s.id} className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] p-2.5 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold">{s.name}</span>
-                  <input
-                    type="checkbox"
-                    aria-label={`Show ${s.name}`}
-                    checked={s.visible}
-                    onChange={(e) =>
-                      commitProjectChange((prev) => ({
-                        ...prev,
-                        series: prev.series.map((item) =>
-                          item.id === s.id ? { ...item, visible: e.target.checked } : item,
-                        ),
-                      }))
-                    }
-                    className="h-4 w-4 accent-[var(--accent)]"
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
+        {activeTab === 'series' && <SeriesPanel />}
 
         {activeTab === 'fit' && <FitPanel />}
 
-        {activeTab === 'style' && (
-          <div className="space-y-3 text-xs">
-            <div>
-              <label htmlFor="style-chart-title" className="block font-semibold uppercase tracking-wide text-[var(--text-muted)]">
-                Chart Title
-              </label>
-              <input
-                id="style-chart-title"
-                type="text"
-                value={project.chart.title}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  commitProjectChange((prev) => ({
-                    ...prev,
-                    chart: { ...prev.chart, title: val },
-                  }));
-                }}
-                className="mt-1 min-h-[38px] w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-sm"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="style-chart-preset" className="block font-semibold uppercase tracking-wide text-[var(--text-muted)]">
-                Chart Preset
-              </label>
-              <select
-                id="style-chart-preset"
-                value={project.chart.theme}
-                onChange={(e) => applyChartThemePalette(e.target.value as typeof project.chart.theme)}
-                className="mt-1 min-h-[38px] w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-sm"
-              >
-                <option value="lab-paper">Lab Paper</option>
-                <option value="modern-dark">Modern Dark</option>
-                <option value="presentation">Presentation</option>
-              </select>
-            </div>
-          </div>
-        )}
+        {activeTab === 'style' && <StylePanel />}
       </div>
     </aside>
   );

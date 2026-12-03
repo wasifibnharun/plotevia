@@ -3,12 +3,15 @@ import { AlertTriangle, RotateCcw, X } from 'lucide-react';
 import { usePlotLabStore } from './app/store';
 import { BottomDrawer } from './components/BottomDrawer';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { InfoModal } from './components/InfoModal';
 import { LeftPanel } from './components/LeftPanel';
 import { RecoveryModals } from './components/RecoveryModals';
 import { TopBar } from './components/TopBar';
 import { ChartFigure } from './features/chart/ChartFigure';
 import { ExportDialog } from './features/export/ExportDialog';
+import { ImportWizard } from './features/import/ImportWizard';
 import { useMediaQuery } from './hooks/useMediaQuery';
+import { useShortcuts } from './hooks/useShortcuts';
 
 export function App() {
   const initializeApp = usePlotLabStore((s) => s.initializeApp);
@@ -29,6 +32,7 @@ export function App() {
   const activeTab = usePlotLabStore((s) => s.activeTab);
   const setActiveTab = usePlotLabStore((s) => s.setActiveTab);
   const isDesktop = useMediaQuery('(min-width: 1024px)');
+  useShortcuts();
 
   useEffect(() => {
     if (isDesktop && activeTab === 'plot') {
@@ -180,6 +184,18 @@ export function App() {
         <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-1.5 text-xs text-[var(--text-muted)]">
           <span>All data stays in your browser (local-only, no uploads).</span>
           <div className="flex flex-wrap items-center gap-3">
+            <button type="button" onClick={() => setModal('about')} className="hover:text-[var(--text-primary)] hover:underline">
+              About
+            </button>
+            <button type="button" onClick={() => setModal('privacy')} className="hover:text-[var(--text-primary)] hover:underline">
+              Privacy
+            </button>
+            <button type="button" onClick={() => setModal('help')} className="hover:text-[var(--text-primary)] hover:underline">
+              Help
+            </button>
+            <button type="button" onClick={() => setModal('license')} className="hover:text-[var(--text-primary)] hover:underline">
+              License
+            </button>
             <button type="button" onClick={() => setModal('clear-data')} className="hover:text-[var(--text-primary)] hover:underline">
               Clear browser data
             </button>
@@ -204,10 +220,20 @@ export function App() {
           </div>
         )}
 
+        {modal === 'import' && (
+          <ErrorBoundary areaName="Import wizard" getProjectSnapshot={getProjectSnapshot}>
+            <ImportWizard />
+          </ErrorBoundary>
+        )}
+
         {modal === 'export' && (
           <ErrorBoundary areaName="Export dialog" getProjectSnapshot={getProjectSnapshot}>
             <ExportDialog />
           </ErrorBoundary>
+        )}
+
+        {(modal === 'about' || modal === 'privacy' || modal === 'help' || modal === 'license') && (
+          <InfoModal kind={modal} />
         )}
 
         <RecoveryModals />
