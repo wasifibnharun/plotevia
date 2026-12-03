@@ -153,17 +153,32 @@ export function ChartFigure() {
         <figcaption id={summaryId} className="sr-only">
           {accessibleSummary}
         </figcaption>
-        <PlotlyChart
-          ref={chartRef}
-          data={fig.data}
-          layout={fig.layout}
-          config={fig.config}
-          xScale={project.chart.x.scale}
-          yScale={project.chart.y.scale}
-          onRangeChange={updateChartRangesFromInteraction}
-          testId="main-plotly-chart"
-          className="h-full w-full"
-        />
+        {derived.pointLimit.exceedsLimit ? (
+          <div
+            data-testid="chart-point-limit-blocked"
+            className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center text-sm text-[var(--text-muted)]"
+          >
+            <AlertTriangle className="h-6 w-6 text-[var(--status-error)]" aria-hidden="true" />
+            <p className="font-semibold text-[var(--text-primary)]">
+              Chart &amp; regression paused above {derived.pointLimit.limit.toLocaleString()} plotted points
+            </p>
+            <p className="max-w-md text-xs">
+              Active series contain {derived.pointLimit.totalUsedPoints.toLocaleString()} valid points. Hide a series or subset your data before rendering or exporting figures.
+            </p>
+          </div>
+        ) : (
+          <PlotlyChart
+            ref={chartRef}
+            data={fig.data}
+            layout={fig.layout}
+            config={fig.config}
+            xScale={project.chart.x.scale}
+            yScale={project.chart.y.scale}
+            onRangeChange={updateChartRangesFromInteraction}
+            testId="main-plotly-chart"
+            className="h-full w-full"
+          />
+        )}
       </figure>
     </section>
   );

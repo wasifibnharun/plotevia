@@ -148,9 +148,10 @@ export function validateSeriesData(
       const minusRes = parseOptionalErrorBar(row[series.errorBars.minusColumn], decimalSeparator);
       if (plusRes.omitted || minusRes.omitted) {
         omittedErrorBarCount++;
+      } else {
+        yErrPlus = plusRes.value;
+        yErrMinus = minusRes.value;
       }
-      if (!plusRes.omitted) yErrPlus = plusRes.value;
-      if (!minusRes.omitted) yErrMinus = minusRes.value;
     }
 
     points.push({

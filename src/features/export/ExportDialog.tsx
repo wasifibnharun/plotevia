@@ -59,6 +59,7 @@ export function ExportDialog() {
   const physicalW = clampedWidth * exp.scale;
   const physicalH = clampedHeight * exp.scale;
   const totalPixels = physicalW * physicalH;
+  const pointLimitExceeded = derived.pointLimit.exceedsLimit;
   const pngTooLarge =
     physicalW > MAX_EXPORT_PNG_DIM ||
     physicalH > MAX_EXPORT_PNG_DIM ||
@@ -96,6 +97,7 @@ export function ExportDialog() {
   };
 
   const handleDownloadSvg = async () => {
+    if (pointLimitExceeded) return;
     setBusy('svg');
     try {
       const Plotly = await loadPlotly();
@@ -118,7 +120,7 @@ export function ExportDialog() {
   };
 
   const handleDownloadPng = async () => {
-    if (pngTooLarge) return;
+    if (pngTooLarge || pointLimitExceeded) return;
     setBusy('png');
     try {
       const Plotly = await loadPlotly();
@@ -314,12 +316,25 @@ export function ExportDialog() {
               </p>
             )}
 
+            {pointLimitExceeded && (
+              <div
+                role="alert"
+                data-testid="export-point-limit-error"
+                className="flex items-start gap-2 rounded-lg border border-red-500/40 bg-[var(--bg-surface-2)] p-2.5 text-xs text-[var(--status-error)]"
+              >
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>
+                  Plotted points ({derived.pointLimit.totalUsedPoints.toLocaleString()}) exceed the {derived.pointLimit.limit.toLocaleString()}-point limit. SVG/PNG figure export is disabled until a series is hidden or subsetted.
+                </span>
+              </div>
+            )}
+
             <div className="space-y-2 border-t border-[var(--border-subtle)] pt-3">
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
                   data-testid="export-svg-btn"
-                  disabled={busy !== null}
+                  disabled={busy !== null || pointLimitExceeded}
                   onClick={handleDownloadSvg}
                   className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 py-2 text-xs font-semibold text-[var(--accent-fg)] disabled:opacity-50"
                 >
@@ -329,7 +344,7 @@ export function ExportDialog() {
                 <button
                   type="button"
                   data-testid="export-png-btn"
-                  disabled={busy !== null || pngTooLarge}
+                  disabled={busy !== null || pngTooLarge || pointLimitExceeded}
                   onClick={handleDownloadPng}
                   className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-3 py-2 text-xs font-semibold hover:border-[var(--accent)] disabled:opacity-50"
                 >
@@ -406,15 +421,21 @@ export function ExportDialog() {
                   transformOrigin: 'top left',
                 }}
               >
-                <PlotlyChart
-                  data={previewFig.data}
-                  layout={previewFig.layout}
-                  config={previewFig.config}
-                  xScale={project.chart.x.scale}
-                  yScale={project.chart.y.scale}
-                  testId="export-preview-chart"
-                  className="h-full w-full"
-                />
+                {pointLimitExceeded ? (
+                  <div className="flex h-full w-full flex-col items-center justify-center bg-[var(--bg-surface)] p-4 text-center text-xs text-[var(--text-muted)]">
+                    Figure preview disabled above {derived.pointLimit.limit.toLocaleString()} plotted points.
+                  </div>
+                ) : (
+                  <PlotlyChart
+                    data={previewFig.data}
+                    layout={previewFig.layout}
+                    config={previewFig.config}
+                    xScale={project.chart.x.scale}
+                    yScale={project.chart.y.scale}
+                    testId="export-preview-chart"
+                    className="h-full w-full"
+                  />
+                )}
               </div>
             </div>
           </div>
