@@ -3,7 +3,8 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { detectDefaultHeaderRow, disambiguateHeaders } from '../domain/parsing';
 import { validateSeriesData } from '../domain/validation';
-import { parseCsvTextSync, parsePastedText } from '../features/import/importService';
+import { parseCsvTextSync, parseImportedFile, parsePastedText } from '../features/import/importService';
+import { inspectAndReadXlsxSheet } from '../features/import/xlsxSafe';
 import type { DataTable, SeriesConfig } from '../domain/project';
 
 describe('Import Service & Journey B Fixture Tests', () => {
@@ -86,5 +87,90 @@ describe('Import Service & Journey B Fixture Tests', () => {
     expect(hdrs).toHaveLength(3);
     expect(new Set(hdrs).size).toBe(3);
     expect(hdrs.every((h) => h.length <= 200)).toBe(true);
+  });
+
+  it('P1-3 & P1-5: Rejects unterminated quotes, preserves XLSX #DIV/0! diagnostics & lazy sheet load, blocks ZIP bombs, and handles pre-aborted signals cleanly', async () => {
+    // 1. Unterminated quoted CSV must throw cleanly
+    expect(() => parseCsvTextSync('a,b\n1,2\n3,"unterminated\n4,5')).toThrow(/Malformed CSV quotes/i);
+
+    // 2. Genuine 2-sheet XLSX preserves full float precision, Date, Boolean, AND #DIV/0! error cell
+    const xlsxBytes = readFileSync(join(process.cwd(), 'tests', 'fixtures', 'scientific-workbook.xlsx'));
+    const ab = xlsxBytes.buffer.slice(xlsxBytes.byteOffset, xlsxBytes.byteOffset + xlsxBytes.byteLength);
+
+    const sheet0 = await inspectAndReadXlsxSheet(ab, 0);
+    expect(sheet0.sheetNames).toEqual(['Measurements', 'Calibration']);
+    expect(sheet0.sheetName).toBe('Measurements');
+    expect(sheet0.rows[1]![1]).toBe(1.2345678901234567);
+
+    const tbl: DataTable = {
+      id: 't-xlsx',
+      name: 'scientific-workbook.xlsx (Measurements)',
+      headers: ['X', 'Y'],
+      rows: sheet0.rows.slice(1),
+      source: {
+        kind: 'xlsx',
+        fileName: 'scientific-workbook.xlsx',
+        sheetName: 'Measurements',
+        headerRowIndex: 0,
+        decimalSeparator: '.',
+        encoding: null,
+      },
+    };
+    const ser: SeriesConfig = {
+      id: 's-xlsx',
+      name: 'XLSX series',
+      tableId: 't-xlsx',
+      xColumn: 0,
+      yColumn: 1,
+      errorBars: { mode: 'none' },
+      visible: true,
+      style: {
+        color: '#1D4ED8',
+        marker: 'circle',
+        markerSize: 8,
+        showMarkers: true,
+        showLine: false,
+        lineWidth: 2,
+      },
+      fit: { kind: 'none', visible: true, showEquationOnChart: false },
+    };
+    const val = validateSeriesData(ser, tbl);
+    expect(val.points).toHaveLength(1);
+    expect(val.points[0]!.y).toBe(1.2345678901234567);
+    expect(val.excluded).toHaveLength(3);
+    expect(val.excluded.map((e) => e.reason)).toEqual([
+      'date-unsupported',
+      'boolean',
+      'non-finite', // #DIV/0! MUST NOT become 'empty'
+    ]);
+
+    // Lazy load Sheet 2
+    const sheet1 = await inspectAndReadXlsxSheet(ab, 1);
+    expect(sheet1.sheetName).toBe('Calibration');
+    expect(sheet1.rows).toEqual([
+      ['X', 'Y'],
+      [0, 1],
+      [1, 3],
+      [2, 5],
+    ]);
+
+    // 3. Synthetic zip bomb: forge Central Directory uncompressedSize > 50 MiB
+    const bomb = new Uint8Array(xlsxBytes);
+    for (let i = 0; i < bomb.length - 28; i++) {
+      // Find CD header PK\x01\x02
+      if (bomb[i] === 0x50 && bomb[i + 1] === 0x4b && bomb[i + 2] === 0x01 && bomb[i + 3] === 0x02) {
+        // uncompressedSize is at offset +24 (uint32LE): set to 60 MiB (0x03C00000)
+        const view = new DataView(bomb.buffer);
+        view.setUint32(i + 24, 60 * 1024 * 1024, true);
+        break;
+      }
+    }
+    await expect(inspectAndReadXlsxSheet(bomb.buffer, 0)).rejects.toThrow(/50 MB safety limit/i);
+
+    // 4. Pre-aborted signal must reject cleanly without ReferenceError
+    const controller = new AbortController();
+    controller.abort();
+    const dummyFile = new File(['x,y\n1,2'], 'abort.csv', { type: 'text/csv' });
+    await expect(parseImportedFile(dummyFile, controller.signal)).rejects.toThrow('Import cancelled.');
   });
 });

@@ -42,6 +42,7 @@ import { validateSeriesData } from '../../domain/validation';
 import {
   parseImportedFile,
   parsePastedText,
+  parseXlsxSheet,
   type ImportParseOutput,
 } from './importService';
 
@@ -72,14 +73,18 @@ export function ImportWizard() {
   const [importTarget, setImportTarget] = useState<'replace' | 'add'>('replace');
 
   const abortRef = useRef<AbortController | null>(null);
+  const xlsxFileRef = useRef<File | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
     closeBtnRef.current?.focus();
+    return () => {
+      abortRef.current?.abort();
+    };
   }, []);
 
-  const activeSheet = parsed?.sheets[sheetIdx];
+  const activeSheet = parsed?.sheets[sheetIdx] ?? null;
 
   const initializeMappingFromSheet = (output: ImportParseOutput, nextSheetIdx: number) => {
     const sheet = output.sheets[nextSheetIdx];
@@ -100,6 +105,7 @@ export function ImportWizard() {
 
   const handleParsePaste = async () => {
     setErrorMsg(null);
+    xlsxFileRef.current = null;
     setParsing(true);
     try {
       const res = await parsePastedText(pasteText);
@@ -121,13 +127,49 @@ export function ImportWizard() {
     abortRef.current = controller;
     try {
       const res = await parseImportedFile(file, controller.signal);
+      if (abortRef.current !== controller) return;
+      xlsxFileRef.current = res.kind === 'xlsx' ? file : null;
       setParsed(res);
       initializeMappingFromSheet(res, 0);
     } catch (err) {
+      if (abortRef.current !== controller) return;
       setErrorMsg(err instanceof Error ? err.message : 'Failed to import file.');
     } finally {
-      setParsing(false);
-      if (fileInputRef.current) fileInputRef.current.value = '';
+      if (abortRef.current === controller) {
+        setParsing(false);
+        if (fileInputRef.current) fileInputRef.current.value = '';
+      }
+    }
+  };
+
+  const handleSheetChange = async (nextIdx: number) => {
+    if (!parsed) return;
+    if (parsed.sheets[nextIdx]) {
+      initializeMappingFromSheet(parsed, nextIdx);
+      return;
+    }
+    const file = xlsxFileRef.current;
+    if (!file) return;
+    setErrorMsg(null);
+    setParsing(true);
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    try {
+      const { sheet } = await parseXlsxSheet(file, nextIdx, controller.signal);
+      if (abortRef.current !== controller) return;
+      const nextSheets = [...parsed.sheets];
+      nextSheets[nextIdx] = sheet;
+      const nextParsed: ImportParseOutput = { ...parsed, sheets: nextSheets };
+      setParsed(nextParsed);
+      initializeMappingFromSheet(nextParsed, nextIdx);
+    } catch (err) {
+      if (abortRef.current !== controller) return;
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to read selected worksheet.');
+    } finally {
+      if (abortRef.current === controller) {
+        setParsing(false);
+      }
     }
   };
 
@@ -193,11 +235,15 @@ export function ImportWizard() {
       : 'Pasted data';
     const clampedTableName = (rawTableName.trim() || 'Imported dataset').slice(0, MAX_NAME_CHARS);
 
+    const firstDataRowNumber = headerRowChoice === 'none' ? 1 : headerRowChoice + 2;
+    const rowNumbers = dataRows.map((_, i) => firstDataRowNumber + i);
+
     const table: DataTable = {
       id: tblId,
       name: clampedTableName,
       headers,
       rows: dataRows,
+      rowNumbers,
       source: {
         kind: parsed.kind,
         fileName: parsed.fileName ? parsed.fileName.slice(0, 500) : null,
@@ -487,12 +533,12 @@ export function ImportWizard() {
                       id="import-sheet-select"
                       data-testid="import-sheet-select"
                       value={sheetIdx}
-                      onChange={(e) => initializeMappingFromSheet(parsed, Number(e.target.value))}
+                      onChange={(e) => void handleSheetChange(Number(e.target.value))}
                       className="mt-1 min-h-[40px] w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-xs"
                     >
-                      {parsed.sheets.map((sh, i) => (
+                      {parsed.sheetNames.map((name, i) => (
                         <option key={i} value={i}>
-                          {sh.name} ({sh.rows.length} rows)
+                          {name}
                         </option>
                       ))}
                     </select>
@@ -612,6 +658,7 @@ export function ImportWizard() {
                   <input
                     id="import-series-name"
                     type="text"
+                    maxLength={MAX_NAME_CHARS}
                     value={seriesName}
                     onChange={(e) => setSeriesName(e.target.value)}
                     className="mt-1 min-h-[40px] w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-xs"
@@ -684,7 +731,7 @@ export function ImportWizard() {
                   <ul className="space-y-1 text-xs text-[var(--text-muted)]">
                     {previewTableAndSeries.validation.excluded.slice(0, 6).map((ex) => (
                       <li key={ex.sourceRow} className="font-mono-tabular">
-                        Row {ex.sourceRow + 1} ({ex.origin}): {formatExclusionReason(ex.reason)}
+                        Row {ex.inputRowNumber} ({ex.origin}): {formatExclusionReason(ex.reason)}
                         {ex.xRaw || ex.yRaw ? ` — [${ex.xRaw}, ${ex.yRaw}]` : ''}
                       </li>
                     ))}

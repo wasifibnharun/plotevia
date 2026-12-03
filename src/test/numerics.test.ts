@@ -14,6 +14,7 @@ import type { DataTable, SeriesConfig } from '../domain/project';
 function makePoints(xs: number[], ys: number[]): ValidPoint[] {
   return xs.map((x, i) => ({
     sourceRow: i,
+    inputRowNumber: i + 1,
     x,
     y: ys[i]!,
     xRaw: String(x),

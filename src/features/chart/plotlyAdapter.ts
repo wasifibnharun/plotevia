@@ -358,7 +358,7 @@ export function buildPlotlyFigure(
         customdata.push([
           escapePlotlyHtml(String(pt.x)),
           escapePlotlyHtml(String(pt.y)),
-          pt.sourceRow + 1,
+          pt.inputRowNumber,
         ]);
 
         if (series.errorBars.mode === 'symmetric' && pt.yErrPlus !== null) {
