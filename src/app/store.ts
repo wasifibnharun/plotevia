@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { APP_NAME, PROJECT_FILE_EXTENSION } from '../config/brand';
 import {
   createBlankProject,
   EXAMPLE_REGISTRY,
@@ -223,7 +224,7 @@ export const usePlotLabStore = create<PlotLabStoreState>((set, get) => ({
       ch.onmessage = (ev) => {
         if (ev.data?.type === 'hello') {
           set({
-            multiTabWarning: 'Another PlotLab tab is open; save .plotlab.json to avoid overwriting autosave.',
+            multiTabWarning: `Another ${APP_NAME} tab is open; save ${PROJECT_FILE_EXTENSION} to avoid overwriting autosave.`,
           });
         }
       };

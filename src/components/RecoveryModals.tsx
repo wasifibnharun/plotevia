@@ -1,5 +1,6 @@
 import { AlertTriangle, Download, RotateCcw, Trash2 } from 'lucide-react';
 import { usePlotLabStore } from '../app/store';
+import { APP_NAME, LEGACY_PROJECT_FILE_EXTENSION, PROJECT_FILE_EXTENSION } from '../config/brand';
 
 export function RecoveryModals() {
   const corruptAutosave = usePlotLabStore((s) => s.corruptAutosave);
@@ -17,7 +18,7 @@ export function RecoveryModals() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `plotlab-corrupt-autosave-${Date.now()}.json`;
+      a.download = `plotevia-corrupt-autosave-${Date.now()}.json`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -39,7 +40,7 @@ export function RecoveryModals() {
             </h2>
           </div>
           <p className="text-sm text-[var(--text-muted)]">
-            {corruptAutosave.message} PlotLab preserved the raw autosave record in browser storage so nothing is lost.
+            {corruptAutosave.message} {APP_NAME} preserved the raw autosave record in browser storage so nothing is lost.
           </p>
           <div className="flex flex-wrap gap-2">
             <button
@@ -130,7 +131,7 @@ export function RecoveryModals() {
             </h2>
           </div>
           <p className="text-sm text-[var(--text-muted)]">
-            This permanently deletes both the current and previous autosaved workspaces from IndexedDB on this device. Downloaded <code>.plotlab.json</code> files are not affected.
+            This permanently deletes both the current and previous autosaved workspaces from IndexedDB on this device. Downloaded <code>{PROJECT_FILE_EXTENSION}</code> and <code>{LEGACY_PROJECT_FILE_EXTENSION}</code> files are not affected.
           </p>
           <div className="flex justify-end gap-2">
             <button

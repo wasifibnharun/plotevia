@@ -11,7 +11,12 @@ import {
   Upload,
 } from 'lucide-react';
 import { usePlotLabStore } from '../app/store';
-import { APP_NAME } from '../config/brand';
+import {
+  APP_NAME,
+  LEGACY_PROJECT_FILE_EXTENSION,
+  PROJECT_FILE_ACCEPT,
+  PROJECT_FILE_EXTENSION,
+} from '../config/brand';
 import { sanitizeExportFilename } from '../domain/csv';
 import { MAX_PROJECT_BYTES } from '../domain/limits';
 import { parseProjectJson, serializeProject } from '../domain/project';
@@ -41,12 +46,12 @@ export function TopBar() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `${sanitizeExportFilename(project.name)}.plotlab.json`;
+      a.download = `${sanitizeExportFilename(project.name)}${PROJECT_FILE_EXTENSION}`;
       document.body.appendChild(a);
       a.click();
       a.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      showToast('success', 'Saved .plotlab.json project file.');
+      showToast('success', `Saved ${PROJECT_FILE_EXTENSION} project file.`);
     } catch (err) {
       showToast('error', err instanceof Error ? err.message : 'Failed to save project.');
     }
@@ -80,7 +85,7 @@ export function TopBar() {
     <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 sm:px-4">
       <div className="flex min-w-0 items-center gap-2.5">
         <div className="flex items-center gap-2">
-          <img src="/favicon.svg" alt="" className="h-7 w-7 shrink-0" />
+          <img src="/logo.svg" alt="" className="h-7 w-7 shrink-0" />
           <span className="text-base font-bold tracking-tight">{APP_NAME}</span>
         </div>
 
@@ -165,8 +170,8 @@ export function TopBar() {
         <input
           ref={fileInputRef}
           type="file"
-          accept=".json,.plotlab.json,application/json"
-          aria-label="Open PlotLab project file"
+          accept={PROJECT_FILE_ACCEPT}
+          aria-label={`Open ${APP_NAME} project file`}
           className="sr-only"
           data-testid="open-project-file-input"
           onChange={(e) => void handleOpenFile(e.target.files?.[0])}
@@ -174,7 +179,7 @@ export function TopBar() {
         <button
           type="button"
           aria-label="Open"
-          title="Open .plotlab.json project"
+          title={`Open ${PROJECT_FILE_EXTENSION} or legacy ${LEGACY_PROJECT_FILE_EXTENSION} project`}
           onClick={() => fileInputRef.current?.click()}
           className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-xs font-medium hover:border-[var(--accent)]"
         >
@@ -185,7 +190,7 @@ export function TopBar() {
         <button
           type="button"
           aria-label="Save"
-          title="Save .plotlab.json (Ctrl+S)"
+          title={`Save ${PROJECT_FILE_EXTENSION} (Ctrl+S)`}
           data-testid="save-project-btn"
           onClick={handleSaveProject}
           className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-xs font-medium hover:border-[var(--accent)]"

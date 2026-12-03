@@ -1,7 +1,15 @@
 import { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 import { usePlotLabStore, type ModalKind } from '../app/store';
-import { APP_NAME, APP_TAGLINE, APP_VERSION, PRIVACY_STATEMENT, REPO_URL } from '../config/brand';
+import {
+  APP_NAME,
+  APP_TAGLINE,
+  APP_VERSION,
+  LEGACY_PROJECT_FILE_EXTENSION,
+  PRIVACY_STATEMENT,
+  PROJECT_FILE_EXTENSION,
+  REPO_URL,
+} from '../config/brand';
 
 export function InfoModal({ kind }: { kind: Extract<ModalKind, 'about' | 'privacy' | 'help' | 'license'> }) {
   const setModal = usePlotLabStore((s) => s.setModal);
@@ -70,7 +78,7 @@ export function InfoModal({ kind }: { kind: Extract<ModalKind, 'about' | 'privac
               <ul className="list-disc pl-5 space-y-1">
                 <li>No user accounts, sign-ups, or backend APIs.</li>
                 <li>Strict Content-Security-Policy blocks third-party scripts and external network requests.</li>
-                <li>Use <strong>Save</strong> to export durable <code>.plotlab.json</code> backups, as browser IndexedDB storage can be cleared by the user or OS.</li>
+                <li>Use <strong>Save</strong> to export durable <code>{PROJECT_FILE_EXTENSION}</code> backups (and reopen legacy <code>{LEGACY_PROJECT_FILE_EXTENSION}</code> files). Browser IndexedDB storage is origin-scoped—if you move to a new domain or device, export your project first and import it there.</li>
               </ul>
             </>
           )}
@@ -81,7 +89,7 @@ export function InfoModal({ kind }: { kind: Extract<ModalKind, 'about' | 'privac
               <ul className="list-disc pl-5 space-y-1 font-mono-tabular text-xs">
                 <li>Ctrl/Cmd + Z — Undo workspace change (preserves native undo inside text inputs)</li>
                 <li>Ctrl/Cmd + Shift + Z or Ctrl + Y — Redo workspace change</li>
-                <li>Ctrl/Cmd + S — Save .plotlab.json project file</li>
+                <li>Ctrl/Cmd + S — Save {PROJECT_FILE_EXTENSION} project file (also opens legacy {LEGACY_PROJECT_FILE_EXTENSION} files)</li>
                 <li>Escape — Close active modal dialog</li>
                 <li>Table Grid — Arrow keys move between cells; Enter or F2 edits; Escape cancels</li>
               </ul>
