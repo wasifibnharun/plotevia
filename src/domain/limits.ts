@@ -1,11 +1,17 @@
 export const MAX_CSV_BYTES = 10 * 1024 * 1024; // 10 MB
 export const MAX_PASTE_BYTES = 5 * 1024 * 1024; // 5 MB
 export const MAX_XLSX_BYTES = 10 * 1024 * 1024; // 10 MB
+export const MAX_XLSX_EXPANDED_BYTES = 50 * 1024 * 1024; // 50 MB expanded XML cap
+export const MAX_XLSX_ENTRIES = 500;
 export const MAX_PROJECT_BYTES = 25 * 1024 * 1024; // 25 MB
 
 export const MAX_ROWS = 100_000;
 export const MAX_COLS = 200;
 export const MAX_CELL_CHARS = 10_000;
+export const MAX_HEADER_CHARS = 200;
+export const MAX_NAME_CHARS = 200;
+export const MAX_TITLE_CHARS = 400;
+export const MAX_UNIT_CHARS = 100;
 export const MAX_TABLES = 10;
 export const MAX_SERIES = 10;
 export const MAX_PLOTTED_POINTS = 50_000;

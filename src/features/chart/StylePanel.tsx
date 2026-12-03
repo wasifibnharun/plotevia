@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { AlertCircle, HelpCircle, RotateCcw } from 'lucide-react';
 import { usePlotLabStore } from '../../app/store';
+import { MAX_NAME_CHARS, MAX_UNIT_CHARS } from '../../domain/limits';
 import { parseNumericCell } from '../../domain/parsing';
 import type { ChartTheme } from '../../domain/project';
 import { validateLogAxisCompatibility } from '../../domain/validation';
@@ -146,6 +147,7 @@ export function StylePanel() {
               id="x-label-input"
               data-testid="x-label-input"
               type="text"
+              maxLength={MAX_NAME_CHARS}
               value={project.chart.x.label}
               onChange={(e) => {
                 const val = e.target.value;
@@ -165,6 +167,7 @@ export function StylePanel() {
               id="x-unit-input"
               data-testid="x-unit-input"
               type="text"
+              maxLength={MAX_UNIT_CHARS}
               value={project.chart.x.unit}
               onChange={(e) => {
                 const val = e.target.value;
@@ -296,6 +299,7 @@ export function StylePanel() {
               id="y-label-input"
               data-testid="y-label-input"
               type="text"
+              maxLength={MAX_NAME_CHARS}
               value={project.chart.y.label}
               onChange={(e) => {
                 const val = e.target.value;
@@ -315,6 +319,7 @@ export function StylePanel() {
               id="y-unit-input"
               data-testid="y-unit-input"
               type="text"
+              maxLength={MAX_UNIT_CHARS}
               value={project.chart.y.unit}
               onChange={(e) => {
                 const val = e.target.value;

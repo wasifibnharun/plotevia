@@ -4,12 +4,19 @@ import {
   MAX_CELL_CHARS,
   MAX_COLS,
   MAX_EXPORT_SVG_DIM,
+  MAX_HEADER_CHARS,
+  MAX_NAME_CHARS,
   MAX_PROJECT_BYTES,
   MAX_ROWS,
   MAX_SERIES,
   MAX_TABLES,
+  MAX_TITLE_CHARS,
+  MAX_UNIT_CHARS,
   MIN_EXPORT_DIM,
 } from './limits';
+
+// Disable JIT codegen (`new Function`) so Zod runs cleanly under strict `script-src 'self'` CSP in Firefox.
+z.config({ jitless: true });
 
 export type Cell = string | number | null;
 export type MarkerShape = 'circle' | 'square' | 'diamond' | 'triangle-up' | 'cross' | 'x';
@@ -29,8 +36,8 @@ export const CellSchema = z.union([
 
 export const AxisSchema = z
   .object({
-    label: z.string().max(200),
-    unit: z.string().max(100),
+    label: z.string().max(MAX_NAME_CHARS),
+    unit: z.string().max(MAX_UNIT_CHARS),
     scale: z.enum(['linear', 'log']),
     min: FiniteNumberSchema.nullable(),
     max: FiniteNumberSchema.nullable(),
@@ -75,12 +82,21 @@ export const TableSourceSchema = z
 export const DataTableSchema = z
   .object({
     id: z.string().min(1).max(100),
-    name: z.string().min(1).max(200),
-    headers: z.array(z.string().max(200)).min(1).max(MAX_COLS),
+    name: z.string().min(1).max(MAX_NAME_CHARS),
+    headers: z.array(z.string().max(MAX_HEADER_CHARS)).min(1).max(MAX_COLS),
     rows: z.array(z.array(CellSchema).max(MAX_COLS)).max(MAX_ROWS),
+    rowNumbers: z.array(z.number().int().min(1)).max(MAX_ROWS).optional(),
     source: TableSourceSchema,
   })
-  .strict();
+  .strict()
+  .superRefine((table, ctx) => {
+    if (table.rowNumbers && table.rowNumbers.length !== table.rows.length) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: `Table "${table.name}" rowNumbers length must match rows length`,
+      });
+    }
+  });
 
 export type DataTable = z.infer<typeof DataTableSchema>;
 
@@ -101,7 +117,7 @@ export type ErrorBarsConfig = z.infer<typeof ErrorBarsSchema>;
 export const SeriesSchema = z
   .object({
     id: z.string().min(1).max(100),
-    name: z.string().min(1).max(200),
+    name: z.string().min(1).max(MAX_NAME_CHARS),
     tableId: z.string().min(1).max(100),
     xColumn: z.number().int().min(0).max(MAX_COLS - 1),
     yColumn: z.number().int().min(0).max(MAX_COLS - 1),
@@ -135,7 +151,7 @@ export const PlotLabProjectSchema = z
     app: z.literal(APP_IDENTIFIER),
     appVersion: z.string().min(1).max(50),
     id: z.string().min(1).max(100),
-    name: z.string().min(1).max(200),
+    name: z.string().min(1).max(MAX_NAME_CHARS),
     createdAt: z.string().min(1).max(64),
     updatedAt: z.string().min(1).max(64),
     settings: z
@@ -147,7 +163,7 @@ export const PlotLabProjectSchema = z
     series: z.array(SeriesSchema).max(MAX_SERIES),
     chart: z
       .object({
-        title: z.string().max(400),
+        title: z.string().max(MAX_TITLE_CHARS),
         x: AxisSchema,
         y: AxisSchema,
         theme: z.enum(['lab-paper', 'modern-dark', 'presentation']),
@@ -167,8 +183,27 @@ export const PlotLabProjectSchema = z
   })
   .strict()
   .superRefine((project, ctx) => {
+    const seenTableIds = new Set<string>();
+    for (const t of project.tables) {
+      if (seenTableIds.has(t.id)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `Duplicate table id "${t.id}"`,
+        });
+      }
+      seenTableIds.add(t.id);
+    }
+
+    const seenSeriesIds = new Set<string>();
     const tableMap = new Map(project.tables.map((t) => [t.id, t]));
     for (const s of project.series) {
+      if (seenSeriesIds.has(s.id)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `Duplicate series id "${s.id}"`,
+        });
+      }
+      seenSeriesIds.add(s.id);
       const table = tableMap.get(s.tableId);
       if (!table) {
         ctx.addIssue({
@@ -237,7 +272,19 @@ export function serializeProject(project: PlotLabProject): string {
     appVersion: project.appVersion || APP_VERSION,
     schemaVersion: SCHEMA_VERSION,
   });
-  return JSON.stringify(validated, null, 2);
+  const pretty = JSON.stringify(validated, null, 2);
+  const encoder = new TextEncoder();
+  if (encoder.encode(pretty).byteLength <= MAX_PROJECT_BYTES) {
+    return pretty;
+  }
+  const compact = JSON.stringify(validated);
+  const compactBytes = encoder.encode(compact).byteLength;
+  if (compactBytes <= MAX_PROJECT_BYTES) {
+    return compact;
+  }
+  throw new Error(
+    `Project JSON is ${(compactBytes / (1024 * 1024)).toFixed(1)} MB, which exceeds the 25 MB limit.`,
+  );
 }
 
 /**
@@ -277,7 +324,7 @@ function stripUnknownProjectKeys(raw: unknown): unknown {
   if (Array.isArray(cleaned.tables)) {
     cleaned.tables = cleaned.tables.map((t) => {
       if (!t || typeof t !== 'object' || Array.isArray(t)) return t;
-      const tbl = pick(t as Record<string, unknown>, ['id', 'name', 'headers', 'rows', 'source']);
+      const tbl = pick(t as Record<string, unknown>, ['id', 'name', 'headers', 'rows', 'rowNumbers', 'source']);
       if (tbl.source && typeof tbl.source === 'object' && !Array.isArray(tbl.source)) {
         tbl.source = pick(tbl.source as Record<string, unknown>, [
           'kind',

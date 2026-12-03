@@ -20,7 +20,8 @@ export type FitFailureReason =
   | 'insufficient-distinct-x'
   | 'constant-x'
   | 'ill-conditioned'
-  | 'numeric-range';
+  | 'numeric-range'
+  | 'point-limit-exceeded';
 
 export interface LinearFitSuccess {
   ok: true;
@@ -79,35 +80,88 @@ export interface FitFailure {
 export type FitResult = LinearFitSuccess | QuadraticFitSuccess | FitFailure;
 
 /**
- * Corrected two-pass mean (Neumaier-like residual pass).
+ * Corrected two-pass mean (overflow-safe for extreme magnitudes near 1e308).
  */
 export function correctedMean(values: number[]): number {
   const n = values.length;
   if (n === 0) return 0;
+  const scale = maxAbs(values);
+  if (scale === 0) return 0;
+
+  if (scale > 1e150 || scale < 1e-150) {
+    let scaledSum = 0;
+    for (let i = 0; i < n; i++) {
+      scaledSum += values[i]! / scale;
+    }
+    const scaledMean = scaledSum / n;
+    let scaledCorr = 0;
+    for (let i = 0; i < n; i++) {
+      scaledCorr += values[i]! / scale - scaledMean;
+    }
+    return (scaledMean + scaledCorr / n) * scale;
+  }
+
   let sum = 0;
   for (let i = 0; i < n; i++) {
     sum += values[i]!;
   }
   const m0 = sum / n;
   if (!Number.isFinite(m0)) {
-    // Fallback scaled pass if direct sum overflowed (e.g. 1e308)
-    let maxAbs = 0;
-    for (let i = 0; i < n; i++) {
-      const a = Math.abs(values[i]!);
-      if (a > maxAbs) maxAbs = a;
-    }
-    if (maxAbs === 0) return 0;
     let scaledSum = 0;
     for (let i = 0; i < n; i++) {
-      scaledSum += values[i]! / maxAbs;
+      scaledSum += values[i]! / scale;
     }
-    return (scaledSum / n) * maxAbs;
+    return (scaledSum / n) * scale;
   }
   let corr = 0;
   for (let i = 0; i < n; i++) {
     corr += values[i]! - m0;
   }
   return m0 + corr / n;
+}
+
+function safeScaleConvert(
+  yScale: number,
+  coeff: number,
+  xScale: number,
+  power: 1 | 2,
+): { ok: true; value: number } | { ok: false; kind: 'overflow' | 'underflow' } {
+  if (coeff === 0 || yScale === 0) {
+    return { ok: true, value: 0 };
+  }
+  let val: number;
+  if (power === 1) {
+    val = (yScale / xScale) * coeff;
+    if (!Number.isFinite(val) || (val === 0 && Math.abs(coeff) > 1e-12)) {
+      val = (yScale * coeff) / xScale;
+    }
+  } else {
+    val = ((yScale / xScale) * coeff) / xScale;
+    if (!Number.isFinite(val) || (val === 0 && Math.abs(coeff) > 1e-12)) {
+      const sign = Math.sign(yScale) * Math.sign(coeff);
+      const logMag = Math.log(Math.abs(yScale)) + Math.log(Math.abs(coeff)) - 2 * Math.log(Math.abs(xScale));
+      val = sign * Math.exp(logMag);
+    }
+  }
+
+  if (!Number.isFinite(val)) {
+    return { ok: false, kind: 'overflow' };
+  }
+  if (Math.abs(coeff) > 1e-12 && val === 0) {
+    return { ok: false, kind: 'underflow' };
+  }
+  return { ok: true, value: Object.is(val, -0) ? 0 : val };
+}
+
+function residualL2Norm(residuals: number[]): { maxR: number; scaledNorm: number } {
+  const maxR = maxAbs(residuals);
+  if (maxR === 0) return { maxR: 0, scaledNorm: 0 };
+  let sumSq = 0;
+  for (let i = 0; i < residuals.length; i++) {
+    const u = residuals[i]! / maxR;
+    sumSq += u * u;
+  }
+  return { maxR, scaledNorm: Math.sqrt(sumSq) };
 }
 
 function maxAbs(values: number[]): number {
@@ -309,17 +363,31 @@ export function fitLinearOLS(points: ValidPoint[]): FitResult {
 
   // Scale-free slope: m = (maxDy / maxDx) * (sxyScaled / sxxScaled)
   const ratio = moments.sxyScaled / moments.sxxScaled;
-  const slope = (moments.maxDy / moments.maxDx) * ratio;
-  const intercept = yMean - slope * xMean;
-
-  if (!Number.isFinite(slope) || !Number.isFinite(intercept)) {
+  const slopeConv = safeScaleConvert(moments.maxDy, ratio, moments.maxDx, 1);
+  if (!slopeConv.ok) {
     return {
       ok: false,
       kind: 'linear',
       reason: 'numeric-range',
       n,
       distinctX,
-      message: 'Linear fit coefficients overflow representable finite double precision.',
+      message:
+        slopeConv.kind === 'underflow'
+          ? 'Linear fit slope underflows representable finite double precision.'
+          : 'Linear fit slope overflows representable finite double precision.',
+    };
+  }
+  const slope = slopeConv.value;
+  const intercept = yMean - slope * xMean;
+
+  if (!Number.isFinite(intercept)) {
+    return {
+      ok: false,
+      kind: 'linear',
+      reason: 'numeric-range',
+      n,
+      distinctX,
+      message: 'Linear fit intercept overflows representable finite double precision.',
     };
   }
 
@@ -330,7 +398,7 @@ export function fitLinearOLS(points: ValidPoint[]): FitResult {
   }
 
   const warnings: FitWarning[] = [];
-  const { r2, r2Reason, sseOverSst } = computeR2(
+  const { r2, r2Reason } = computeR2(
     yMean,
     maxAbsY,
     moments.maxDy,
@@ -341,23 +409,22 @@ export function fitLinearOLS(points: ValidPoint[]): FitResult {
     warnings,
   );
 
-  // Standard errors (SHOULD S1) computed safely via scaled ratios
+  // Standard errors (SHOULD S1) computed directly from residuals (never zeroed when R² is undefined)
   let seSlope: number | null = null;
   let seIntercept: number | null = null;
   if (n > 2) {
-    if (moments.maxDy === 0 || moments.syyScaled === 0) {
+    const resNorm = residualL2Norm(residuals);
+    if (resNorm.maxR === 0 || resNorm.scaledNorm === 0) {
       seSlope = 0;
       seIntercept = 0;
     } else {
-      // s = maxDy * sqrt((sseScaled) / (n - 2)) = maxDy * sqrt(syyScaled * sseOverSst / (n - 2))
-      const sseScaled = Math.max(0, moments.syyScaled * sseOverSst);
-      const sOverMaxDy = Math.sqrt(sseScaled / (n - 2));
-      const rootSxxOverMaxDx = Math.sqrt(moments.sxxScaled);
-      const candSlope = (moments.maxDy / moments.maxDx) * (sOverMaxDy / rootSxxOverMaxDx);
+      const sFactor = resNorm.scaledNorm / Math.sqrt(n - 2);
+      const slopeSeConv = safeScaleConvert(resNorm.maxR, sFactor / Math.sqrt(moments.sxxScaled), moments.maxDx, 1);
+      seSlope = slopeSeConv.ok ? slopeSeConv.value : null;
+
       const xBarOverMaxDx = xMean / moments.maxDx;
-      const candIntercept =
-        moments.maxDy * sOverMaxDy * Math.sqrt(1 / n + (xBarOverMaxDx * xBarOverMaxDx) / moments.sxxScaled);
-      seSlope = Number.isFinite(candSlope) ? candSlope : null;
+      const interceptScale = Math.hypot(1 / Math.sqrt(n), xBarOverMaxDx / Math.sqrt(moments.sxxScaled));
+      const candIntercept = resNorm.maxR * sFactor * interceptScale;
       seIntercept = Number.isFinite(candIntercept) ? candIntercept : null;
     }
   }
@@ -587,20 +654,26 @@ export function fitQuadraticOLS(points: ValidPoint[]): FitResult {
   const theta2 = thetaScaled[2]!;
 
   // Centered model in (x - xMean): y = alpha*(x - xMean)^2 + beta*(x - xMean) + gamma
-  const alpha = (yScale * theta2) / (sx * sx);
-  const beta = (yScale * theta1) / sx;
+  const alphaConv = safeScaleConvert(yScale, theta2, sx, 2);
+  const betaConv = safeScaleConvert(yScale, theta1, sx, 1);
   const gamma = yMean + yScale * theta0;
 
-  if (!Number.isFinite(alpha) || !Number.isFinite(beta) || !Number.isFinite(gamma)) {
+  if (!alphaConv.ok || !betaConv.ok || !Number.isFinite(gamma)) {
+    const underflowed = (!alphaConv.ok && alphaConv.kind === 'underflow') || (!betaConv.ok && betaConv.kind === 'underflow');
     return {
       ok: false,
       kind: 'quadratic',
       reason: 'numeric-range',
       n,
       distinctX,
-      message: 'Quadratic fit coefficients overflow representable finite double precision.',
+      message: underflowed
+        ? 'Quadratic fit coefficients underflow representable finite double precision.'
+        : 'Quadratic fit coefficients overflow representable finite double precision.',
     };
   }
+
+  const alpha = alphaConv.value;
+  const beta = betaConv.value;
 
   const warnings: FitWarning[] = [];
   if (cond > 1e6) {
@@ -621,7 +694,7 @@ export function fitQuadraticOLS(points: ValidPoint[]): FitResult {
     residuals[i] = ys[i]! - predict(xs[i]!);
   }
 
-  const { r2, r2Reason, sseOverSst } = computeR2(
+  const { r2, r2Reason } = computeR2(
     yMean,
     maxAbsY,
     moments.maxDy,
@@ -632,10 +705,10 @@ export function fitQuadraticOLS(points: ValidPoint[]): FitResult {
     warnings,
   );
 
-  // Expand to raw polynomial y = a*x^2 + b*x + c
+  // Expand to raw polynomial y = a*x^2 + b*x + c safely without squaring huge xMean directly
   const aRaw = alpha;
   const bRaw = beta - 2 * alpha * xMean;
-  const cRaw = gamma - beta * xMean + alpha * xMean * xMean;
+  const cRaw = gamma - beta * xMean + (alpha * xMean) * xMean;
   const rawFinite = Number.isFinite(aRaw) && Number.isFinite(bRaw) && Number.isFinite(cRaw);
 
   if (Math.abs(xMean) / sx > 1e4 || !rawFinite) {
@@ -645,61 +718,41 @@ export function fitQuadraticOLS(points: ValidPoint[]): FitResult {
     });
   }
 
-  // S1 Standard errors via Cov_raw = J * Cov_t * J^T
+  // S1 Standard errors computed directly from residuals without squaring k2 or yScale
   let seA: number | null = null;
   let seB: number | null = null;
   let seC: number | null = null;
   if (n > 3 && rawFinite) {
-    // Variance of scaled residual = (yScale^2) * sseScaled_t / (n - 3)
-    const sseScaled = Math.max(0, moments.syyScaled * sseOverSst);
-    const sigma2 = moments.maxDy === 0 ? 0 : (moments.maxDy * moments.maxDy * sseScaled) / (n - 3);
-    // Cov(theta_scaled) = (sigma2 / yScale^2) * R^{-1} * R^{-T}
-    const factor = sigma2 / (yScale * yScale);
-    const covTheta = [
-      [0, 0, 0],
-      [0, 0, 0],
-      [0, 0, 0],
-    ];
-    for (let i = 0; i < 3; i++) {
-      for (let j = 0; j < 3; j++) {
-        let sum = 0;
-        for (let m = 0; m < 3; m++) {
-          sum += Rinv[i]![m]! * Rinv[j]![m]!;
-        }
-        covTheta[i]![j] = factor * sum;
-      }
+    const resNorm = residualL2Norm(residuals);
+    if (resNorm.maxR === 0 || resNorm.scaledNorm === 0) {
+      seA = 0;
+      seB = 0;
+      seC = 0;
+    } else {
+      const sFactor = resNorm.scaledNorm / Math.sqrt(n - 3);
+      const tMean = xMean / sx;
+
+      const row2Norm = Math.hypot(Rinv[2]![0]!, Rinv[2]![1]!, Rinv[2]![2]!);
+      const candAConv = safeScaleConvert(resNorm.maxR, sFactor * row2Norm, sx, 2);
+      seA = candAConv.ok ? candAConv.value : null;
+
+      const bVecNorm = Math.hypot(
+        Rinv[1]![0]! - 2 * tMean * Rinv[2]![0]!,
+        Rinv[1]![1]! - 2 * tMean * Rinv[2]![1]!,
+        Rinv[1]![2]! - 2 * tMean * Rinv[2]![2]!,
+      );
+      const candBConv = safeScaleConvert(resNorm.maxR, sFactor * bVecNorm, sx, 1);
+      seB = candBConv.ok ? candBConv.value : null;
+
+      const tMeanSq = tMean * tMean;
+      const cVecNorm = Math.hypot(
+        Rinv[0]![0]! - tMean * Rinv[1]![0]! + tMeanSq * Rinv[2]![0]!,
+        Rinv[0]![1]! - tMean * Rinv[1]![1]! + tMeanSq * Rinv[2]![1]!,
+        Rinv[0]![2]! - tMean * Rinv[1]![2]! + tMeanSq * Rinv[2]![2]!,
+      );
+      const candC = resNorm.maxR * sFactor * cVecNorm;
+      seC = Number.isFinite(candC) ? candC : null;
     }
-
-    // Linear map from thetaScaled = [theta0, theta1, theta2] to [a, b, c]:
-    // a = (yScale/sx^2) * theta2
-    // b = (yScale/sx) * theta1 - 2*xMean*(yScale/sx^2) * theta2
-    // c = yMean + yScale*theta0 - xMean*(yScale/sx)*theta1 + xMean^2*(yScale/sx^2)*theta2
-    const k0 = yScale;
-    const k1 = yScale / sx;
-    const k2 = yScale / (sx * sx);
-    const J = [
-      [0, 0, k2],
-      [0, k1, -2 * xMean * k2],
-      [k0, -xMean * k1, xMean * xMean * k2],
-    ];
-
-    const diagVar = [0, 0, 0];
-    for (let row = 0; row < 3; row++) {
-      let v = 0;
-      for (let i = 0; i < 3; i++) {
-        for (let j = 0; j < 3; j++) {
-          v += J[row]![i]! * covTheta[i]![j]! * J[row]![j]!;
-        }
-      }
-      diagVar[row] = Math.max(0, v);
-    }
-
-    const candA = Math.sqrt(diagVar[0]!);
-    const candB = Math.sqrt(diagVar[1]!);
-    const candC = Math.sqrt(diagVar[2]!);
-    seA = Number.isFinite(candA) ? candA : null;
-    seB = Number.isFinite(candB) ? candB : null;
-    seC = Number.isFinite(candC) ? candC : null;
   }
 
   return {
@@ -768,7 +821,20 @@ export function sampleFitCurve(
 
   for (let i = 0; i < sampleCount; i++) {
     const frac = sampleCount === 1 ? 0 : i / (sampleCount - 1);
-    const x = useLogX ? 10 ** (logMin + frac * (logMax - logMin)) : minX + frac * (maxX - minX);
+    let x: number;
+    if (useLogX) {
+      x = 10 ** (logMin + frac * (logMax - logMin));
+    } else if (frac === 0) {
+      x = minX;
+    } else if (frac === 1) {
+      x = maxX;
+    } else if (minX < 0 && maxX > 0) {
+      // Opposite signs: convex combination cannot overflow even on [-1e308, 1e308]
+      x = minX * (1 - frac) + maxX * frac;
+    } else {
+      // Same sign or zero bound: maxX - minX cannot overflow and preserves offset precision
+      x = minX + frac * (maxX - minX);
+    }
     const y = fit.predict(x);
     if (!Number.isFinite(y)) continue;
     if (yScale === 'log' && y <= 0) {

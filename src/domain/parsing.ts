@@ -1,5 +1,5 @@
 import type { Cell } from './project';
-import { MAX_HEADER_PREVIEW_ROWS } from './limits';
+import { MAX_HEADER_CHARS, MAX_HEADER_PREVIEW_ROWS } from './limits';
 
 export type DecimalSeparator = '.' | ',';
 
@@ -242,21 +242,34 @@ export function detectDefaultHeaderRow(
   return null;
 }
 
-export function disambiguateHeaders(rawHeaders: string[]): string[] {
+export function disambiguateHeaders(
+  rawHeaders: string[],
+  maxLen = MAX_HEADER_CHARS,
+): string[] {
   const counts = new Map<string, number>();
   const totals = new Map<string, number>();
-  for (let i = 0; i < rawHeaders.length; i++) {
-    const base = (rawHeaders[i] ?? '').trim() || `Column ${i + 1}`;
+  const used = new Set<string>();
+  const clipped = rawHeaders.map((h, i) => ((h ?? '').trim() || `Column ${i + 1}`).slice(0, maxLen));
+
+  for (const base of clipped) {
     totals.set(base, (totals.get(base) ?? 0) + 1);
   }
-  return rawHeaders.map((h, idx) => {
-    const base = h.trim() || `Column ${idx + 1}`;
-    if ((totals.get(base) ?? 0) <= 1) {
+
+  return clipped.map((base) => {
+    if ((totals.get(base) ?? 0) <= 1 && !used.has(base)) {
+      used.add(base);
       return base;
     }
-    const seen = (counts.get(base) ?? 0) + 1;
-    counts.set(base, seen);
-    return seen === 1 ? base : `${base} [${seen}]`;
+    let idx = (counts.get(base) ?? 0) + 1;
+    let candidate = idx === 1 ? base : `${base.slice(0, Math.max(1, maxLen - ` [${idx}]`.length))} [${idx}]`;
+    while (used.has(candidate)) {
+      idx++;
+      const suffix = ` [${idx}]`;
+      candidate = `${base.slice(0, Math.max(1, maxLen - suffix.length))}${suffix}`;
+    }
+    counts.set(base, idx);
+    used.add(candidate);
+    return candidate;
   });
 }
 
