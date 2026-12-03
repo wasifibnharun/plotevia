@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { APP_NAME, PROJECT_FILE_EXTENSION } from '../config/brand';
 import {
   createBlankProject,
   EXAMPLE_REGISTRY,
@@ -13,6 +14,7 @@ import { computeSeriesFit, type FitResult } from '../domain/numerics';
 import type { ChartTheme, DataTable, PlotLabProject, SeriesConfig } from '../domain/project';
 import {
   checkProjectPointLimit,
+  validateLogAxisCompatibility,
   validateSeriesData,
   type ProjectPointLimitStatus,
   type SeriesValidationResult,
@@ -51,13 +53,61 @@ export function computeDerived(project: PlotLabProject): DerivedAnalysis {
   const fits = new Map<string, FitResult>();
 
   for (const s of project.series) {
-    const val = validateSeriesData(s, tableMap.get(s.tableId));
-    validations.set(s.id, val);
-    fits.set(s.id, computeSeriesFit(val.points, s.fit.kind));
+    validations.set(s.id, validateSeriesData(s, tableMap.get(s.tableId)));
   }
 
   const pointLimit = checkProjectPointLimit(project, validations);
+
+  for (const s of project.series) {
+    const val = validations.get(s.id)!;
+    if (pointLimit.exceedsLimit) {
+      fits.set(s.id, {
+        ok: false,
+        kind: s.fit.kind,
+        reason: s.fit.kind === 'none' ? 'none-selected' : 'point-limit-exceeded',
+        n: val.points.length,
+        distinctX: 0,
+        message: `Regression skipped: ${pointLimit.totalUsedPoints.toLocaleString()} plotted points exceed the ${pointLimit.limit.toLocaleString()}-point limit.`,
+      });
+    } else {
+      fits.set(s.id, computeSeriesFit(val.points, s.fit.kind));
+    }
+  }
+
   return { validations, fits, pointLimit };
+}
+
+function enforceLogAxisValidity(
+  project: PlotLabProject,
+  derived: DerivedAnalysis,
+): { project: PlotLabProject; derived: DerivedAnalysis; revertedAxes: Array<'X' | 'Y'> } {
+  const revertedAxes: Array<'X' | 'Y'> = [];
+  let nextChart = project.chart;
+
+  if (project.chart.x.scale === 'log') {
+    const xCheck = validateLogAxisCompatibility(project, derived.validations, 'x');
+    if (!xCheck.allowed) {
+      revertedAxes.push('X');
+      nextChart = { ...nextChart, x: { ...nextChart.x, scale: 'linear' } };
+    }
+  }
+  if (project.chart.y.scale === 'log') {
+    const yCheck = validateLogAxisCompatibility(project, derived.validations, 'y');
+    if (!yCheck.allowed) {
+      revertedAxes.push('Y');
+      nextChart = { ...nextChart, y: { ...nextChart.y, scale: 'linear' } };
+    }
+  }
+
+  if (revertedAxes.length === 0) {
+    return { project, derived, revertedAxes };
+  }
+  const fixedProj: PlotLabProject = { ...project, chart: nextChart };
+  return {
+    project: fixedProj,
+    derived: computeDerived(fixedProj),
+    revertedAxes,
+  };
 }
 
 function getInitialUiTheme(): UiTheme {
@@ -106,6 +156,7 @@ export interface PlotLabStoreState {
   modal: ModalKind;
 
   autosaveStatus: 'idle' | 'saving' | 'saved' | 'error' | 'paused';
+  autosavePaused: boolean;
   autosaveError: string | null;
   lastSavedAt: string | null;
   multiTabWarning: string | null;
@@ -127,7 +178,11 @@ export interface PlotLabStoreState {
   dismissToast: () => void;
   dismissRestoredNotice: () => void;
 
-  commitProjectChange: (updater: (prev: PlotLabProject) => PlotLabProject) => void;
+  commitProjectChange: (
+    updater: (prev: PlotLabProject) => PlotLabProject,
+    options?: { coalesceKey?: string },
+  ) => void;
+  clearCoalesceKey: () => void;
   undo: () => void;
   redo: () => void;
 
@@ -152,18 +207,18 @@ export interface PlotLabStoreState {
 
 let autosaveTimer: number | null = null;
 let toastCounter = 0;
+let activeCoalesceKey: string | null = null;
 
 function scheduleAutosave(get: () => PlotLabStoreState, set: (partial: Partial<PlotLabStoreState>) => void) {
   if (autosaveTimer !== null && typeof window !== 'undefined') {
     window.clearTimeout(autosaveTimer);
   }
   if (typeof window === 'undefined') return;
+  if (get().autosavePaused || get().autosaveStatus === 'paused') return;
   autosaveTimer = window.setTimeout(() => {
     void get().flushAutosaveNow();
   }, 1000);
-  if (get().autosaveStatus !== 'paused') {
-    set({ autosaveStatus: 'saving' });
-  }
+  set({ autosaveStatus: 'saving' });
 }
 
 const initialProject = EXAMPLE_REGISTRY.calibration.buildProject();
@@ -185,6 +240,7 @@ export const usePlotLabStore = create<PlotLabStoreState>((set, get) => ({
   modal: null,
 
   autosaveStatus: 'idle',
+  autosavePaused: false,
   autosaveError: null,
   lastSavedAt: null,
   multiTabWarning: null,
@@ -207,6 +263,7 @@ export const usePlotLabStore = create<PlotLabStoreState>((set, get) => ({
           new Promise<void>((resolve) => {
             if (!lock) {
               set({
+                autosavePaused: true,
                 autosaveStatus: 'paused',
                 multiTabWarning: 'Open in another tab — autosave paused here to prevent conflicts.',
               });
@@ -223,7 +280,7 @@ export const usePlotLabStore = create<PlotLabStoreState>((set, get) => ({
       ch.onmessage = (ev) => {
         if (ev.data?.type === 'hello') {
           set({
-            multiTabWarning: 'Another PlotLab tab is open; save .plotlab.json to avoid overwriting autosave.',
+            multiTabWarning: `Another ${APP_NAME} tab is open; save ${PROJECT_FILE_EXTENSION} to avoid overwriting autosave.`,
           });
         }
       };
@@ -243,7 +300,7 @@ export const usePlotLabStore = create<PlotLabStoreState>((set, get) => ({
         activeSeriesId: loaded.project.series[0]?.id ?? '',
         activeTableId: loaded.project.tables[0]?.id ?? '',
         restoredNotice: { savedAt: loaded.savedAt },
-        autosaveStatus: get().autosaveStatus === 'paused' ? 'paused' : 'saved',
+        autosaveStatus: get().autosavePaused || get().autosaveStatus === 'paused' ? 'paused' : 'saved',
         lastSavedAt: loaded.savedAt,
       });
     } else if (loaded.kind === 'corrupt') {
@@ -290,25 +347,38 @@ export const usePlotLabStore = create<PlotLabStoreState>((set, get) => ({
   dismissToast: () => set({ toast: null }),
   dismissRestoredNotice: () => set({ restoredNotice: null }),
 
-  commitProjectChange: (updater) => {
+  clearCoalesceKey: () => {
+    activeCoalesceKey = null;
+  },
+
+  commitProjectChange: (updater, options) => {
     const state = get();
     const prev = state.project;
     const rawNext = updater(prev);
-    const next: PlotLabProject = {
+    const candidate: PlotLabProject = {
       ...rawNext,
       updatedAt: new Date().toISOString(),
     };
-    const nextPast = [...state.past, prev];
+    const { project: next, derived, revertedAxes } = enforceLogAxisValidity(
+      candidate,
+      computeDerived(candidate),
+    );
+    const shouldCoalesce =
+      Boolean(options?.coalesceKey) &&
+      options?.coalesceKey === activeCoalesceKey &&
+      state.past.length > 0;
+    const nextPast = shouldCoalesce ? state.past : [...state.past, prev];
     if (nextPast.length > MAX_UNDO_STEPS) {
       nextPast.shift();
     }
+    activeCoalesceKey = options?.coalesceKey ?? null;
 
     const activeSeriesExists = next.series.some((s) => s.id === state.activeSeriesId);
     const activeTableExists = next.tables.some((t) => t.id === state.activeTableId);
 
     set({
       project: next,
-      derived: computeDerived(next),
+      derived,
       past: nextPast,
       future: [],
       hasUserModified: true,
@@ -316,10 +386,18 @@ export const usePlotLabStore = create<PlotLabStoreState>((set, get) => ({
       activeTableId: activeTableExists ? state.activeTableId : (next.tables[0]?.id ?? ''),
     });
 
+    if (revertedAxes.length > 0) {
+      get().showToast(
+        'warning',
+        `Log ${revertedAxes.join(' & ')} scale reverted to linear because data contains values ≤ 0.`,
+      );
+    }
+
     scheduleAutosave(get, set);
   },
 
   undo: () => {
+    activeCoalesceKey = null;
     const state = get();
     if (state.past.length === 0) return;
     const previous = state.past[state.past.length - 1]!;
@@ -342,6 +420,7 @@ export const usePlotLabStore = create<PlotLabStoreState>((set, get) => ({
   },
 
   redo: () => {
+    activeCoalesceKey = null;
     const state = get();
     if (state.future.length === 0) return;
     const next = state.future[0]!;
@@ -364,7 +443,23 @@ export const usePlotLabStore = create<PlotLabStoreState>((set, get) => ({
   },
 
   replaceWorkspaceSafely: async (label, buildNext, forceEvenIfSnapshotFails = false) => {
+    activeCoalesceKey = null;
     const state = get();
+    if (state.autosavePaused || state.autosaveStatus === 'paused') {
+      const nextProj = buildNext();
+      state.commitProjectChange(() => nextProj);
+      set({
+        restoredNotice: null,
+        pendingReplacement: null,
+        modal: null,
+      });
+      get().showToast(
+        'warning',
+        `${label}. Autosave is paused in this tab; use Undo or Save (${PROJECT_FILE_EXTENSION}) to keep changes.`,
+      );
+      return;
+    }
+
     // Always snapshot latest in-memory project to `previous` BEFORE replacing
     const snap = await saveWorkspaceKey('previous', state.project);
     if (!snap.ok && !forceEvenIfSnapshotFails && state.hasUserModified) {
@@ -400,15 +495,30 @@ export const usePlotLabStore = create<PlotLabStoreState>((set, get) => ({
   },
 
   restorePreviousWorkspace: async () => {
+    const state = get();
     const res = await loadWorkspaceKey('previous');
     if (res.kind !== 'ok') {
       get().showToast('error', 'No valid previous workspace snapshot is stored.');
       set({ previousAvailable: false });
       return;
     }
-    const currentInMem = get().project;
-    await saveWorkspaceKey('previous', currentInMem);
-    get().commitProjectChange(() => res.project);
+    if (state.autosavePaused || state.autosaveStatus === 'paused') {
+      state.commitProjectChange(() => res.project);
+      set({ restoredNotice: null });
+      get().showToast(
+        'info',
+        'Restored previous workspace in memory only (autosave is paused in this tab).',
+      );
+      return;
+    }
+    const currentInMem = state.project;
+    const snap = await saveWorkspaceKey('previous', currentInMem);
+    if (!snap.ok) {
+      set({ autosaveStatus: 'error', autosaveError: snap.reason });
+      get().showToast('error', `Could not back up active workspace before restore: ${snap.reason}`);
+      return;
+    }
+    state.commitProjectChange(() => res.project);
     await get().flushAutosaveNow();
     get().showToast('success', 'Restored previous workspace.');
   },
@@ -451,6 +561,7 @@ export const usePlotLabStore = create<PlotLabStoreState>((set, get) => ({
   },
 
   recoverFromCorruptAutosave: async (action) => {
+    const isPaused = get().autosavePaused || get().autosaveStatus === 'paused';
     if (action === 'try-previous') {
       const prev = await loadWorkspaceKey('previous');
       if (prev.kind === 'ok') {
@@ -469,7 +580,9 @@ export const usePlotLabStore = create<PlotLabStoreState>((set, get) => ({
       return;
     }
 
-    await deleteCurrentWorkspaceOnly();
+    if (!isPaused) {
+      await deleteCurrentWorkspaceOnly();
+    }
     const fresh = EXAMPLE_REGISTRY.calibration.buildProject();
     set({
       project: fresh,
@@ -558,8 +671,15 @@ export const usePlotLabStore = create<PlotLabStoreState>((set, get) => ({
           ? PRESENTATION_PALETTE
           : LAB_PAPER_PALETTE;
 
+    const existingIds = new Set(state.project.series.map((s) => s.id));
+    let seriesId = `ser-${Date.now()}-${idx + 1}`;
+    let suffix = 2;
+    while (existingIds.has(seriesId)) {
+      seriesId = `ser-${Date.now()}-${idx + 1}-${suffix++}`;
+    }
+
     const newSeries: SeriesConfig = {
-      id: `ser-${Date.now()}-${idx + 1}`,
+      id: seriesId,
       name: `Series ${idx + 1}`,
       tableId: table.id,
       xColumn: 0,
@@ -605,7 +725,7 @@ export const usePlotLabStore = create<PlotLabStoreState>((set, get) => ({
       autosaveTimer = null;
     }
     const state = get();
-    if (state.autosaveStatus === 'paused') return;
+    if (state.autosavePaused || state.autosaveStatus === 'paused' || state.corruptAutosave !== null) return;
     const res = await saveWorkspaceKey('current', state.project);
     if (res.ok) {
       set({

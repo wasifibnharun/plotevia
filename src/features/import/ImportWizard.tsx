@@ -9,6 +9,7 @@ import {
   X,
 } from 'lucide-react';
 import { usePlotLabStore } from '../../app/store';
+import { useDialogFocus } from '../../hooks/useDialogFocus';
 import { APP_IDENTIFIER, APP_VERSION, SCHEMA_VERSION } from '../../config/brand';
 import {
   LAB_PAPER_PALETTE,
@@ -18,8 +19,10 @@ import {
 } from '../../domain/examples';
 import {
   MAX_HEADER_PREVIEW_ROWS,
+  MAX_NAME_CHARS,
   MAX_SERIES,
   MAX_TABLES,
+  MAX_TITLE_CHARS,
 } from '../../domain/limits';
 import {
   detectDefaultHeaderRow,
@@ -27,11 +30,20 @@ import {
   formatExclusionReason,
   type DecimalSeparator,
 } from '../../domain/parsing';
-import type { Cell, DataTable, ErrorBarsConfig, PlotLabProject, SeriesConfig } from '../../domain/project';
+import {
+  PlotLabProjectSchema,
+  serializeProject,
+  type Cell,
+  type DataTable,
+  type ErrorBarsConfig,
+  type PlotLabProject,
+  type SeriesConfig,
+} from '../../domain/project';
 import { validateSeriesData } from '../../domain/validation';
 import {
   parseImportedFile,
   parsePastedText,
+  parseXlsxSheet,
   type ImportParseOutput,
 } from './importService';
 
@@ -62,14 +74,20 @@ export function ImportWizard() {
   const [importTarget, setImportTarget] = useState<'replace' | 'add'>('replace');
 
   const abortRef = useRef<AbortController | null>(null);
+  const xlsxFileRef = useRef<File | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
 
+  useDialogFocus(dialogRef, closeBtnRef);
+
   useEffect(() => {
-    closeBtnRef.current?.focus();
+    return () => {
+      abortRef.current?.abort();
+    };
   }, []);
 
-  const activeSheet = parsed?.sheets[sheetIdx];
+  const activeSheet = parsed?.sheets[sheetIdx] ?? null;
 
   const initializeMappingFromSheet = (output: ImportParseOutput, nextSheetIdx: number) => {
     const sheet = output.sheets[nextSheetIdx];
@@ -90,6 +108,7 @@ export function ImportWizard() {
 
   const handleParsePaste = async () => {
     setErrorMsg(null);
+    xlsxFileRef.current = null;
     setParsing(true);
     try {
       const res = await parsePastedText(pasteText);
@@ -111,13 +130,49 @@ export function ImportWizard() {
     abortRef.current = controller;
     try {
       const res = await parseImportedFile(file, controller.signal);
+      if (abortRef.current !== controller) return;
+      xlsxFileRef.current = res.kind === 'xlsx' ? file : null;
       setParsed(res);
       initializeMappingFromSheet(res, 0);
     } catch (err) {
+      if (abortRef.current !== controller) return;
       setErrorMsg(err instanceof Error ? err.message : 'Failed to import file.');
     } finally {
-      setParsing(false);
-      if (fileInputRef.current) fileInputRef.current.value = '';
+      if (abortRef.current === controller) {
+        setParsing(false);
+        if (fileInputRef.current) fileInputRef.current.value = '';
+      }
+    }
+  };
+
+  const handleSheetChange = async (nextIdx: number) => {
+    if (!parsed) return;
+    if (parsed.sheets[nextIdx]) {
+      initializeMappingFromSheet(parsed, nextIdx);
+      return;
+    }
+    const file = xlsxFileRef.current;
+    if (!file) return;
+    setErrorMsg(null);
+    setParsing(true);
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    try {
+      const { sheet } = await parseXlsxSheet(file, nextIdx, controller.signal);
+      if (abortRef.current !== controller) return;
+      const nextSheets = [...parsed.sheets];
+      nextSheets[nextIdx] = sheet;
+      const nextParsed: ImportParseOutput = { ...parsed, sheets: nextSheets };
+      setParsed(nextParsed);
+      initializeMappingFromSheet(nextParsed, nextIdx);
+    } catch (err) {
+      if (abortRef.current !== controller) return;
+      setErrorMsg(err instanceof Error ? err.message : 'Failed to read selected worksheet.');
+    } finally {
+      if (abortRef.current === controller) {
+        setParsing(false);
+      }
     }
   };
 
@@ -157,7 +212,14 @@ export function ImportWizard() {
 
   const previewTableAndSeries = useMemo(() => {
     if (!parsed || !activeSheet || headers.length === 0) return null;
-    const tblId = `tbl-${Date.now()}`;
+    const rawTblId = `tbl-${Date.now()}`;
+    const existingTblIds = new Set(project.tables.map((t) => t.id));
+    let tblId = rawTblId;
+    let tblSuffix = 2;
+    while (existingTblIds.has(tblId)) {
+      tblId = `${rawTblId}-${tblSuffix++}`;
+    }
+
     const errBars: ErrorBarsConfig =
       errMode === 'symmetric'
         ? { mode: 'symmetric', column: Math.min(errCol, headers.length - 1) }
@@ -169,22 +231,29 @@ export function ImportWizard() {
             }
           : { mode: 'none' };
 
+    const rawTableName = parsed.fileName
+      ? parsed.kind === 'xlsx'
+        ? `${parsed.fileName} (${activeSheet.name})`
+        : parsed.fileName
+      : 'Pasted data';
+    const clampedTableName = (rawTableName.trim() || 'Imported dataset').slice(0, MAX_NAME_CHARS);
+
+    const firstDataRowNumber = headerRowChoice === 'none' ? 1 : headerRowChoice + 2;
+    const rowNumbers = dataRows.map((_, i) => firstDataRowNumber + i);
+
     const table: DataTable = {
       id: tblId,
-      name: parsed.fileName
-        ? parsed.kind === 'xlsx'
-          ? `${parsed.fileName} (${activeSheet.name})`
-          : parsed.fileName
-        : 'Pasted data',
+      name: clampedTableName,
       headers,
       rows: dataRows,
+      rowNumbers,
       source: {
         kind: parsed.kind,
-        fileName: parsed.fileName,
-        sheetName: parsed.kind === 'xlsx' ? activeSheet.name : null,
+        fileName: parsed.fileName ? parsed.fileName.slice(0, 500) : null,
+        sheetName: parsed.kind === 'xlsx' ? activeSheet.name.slice(0, 200) : null,
         headerRowIndex: headerRowChoice === 'none' ? null : headerRowChoice,
         decimalSeparator,
-        encoding: parsed.encoding,
+        encoding: parsed.encoding ? parsed.encoding.slice(0, 64) : null,
       },
     };
 
@@ -196,9 +265,22 @@ export function ImportWizard() {
           ? PRESENTATION_PALETTE
           : LAB_PAPER_PALETTE;
 
+    const rawSerId = `ser-${Date.now()}-${nextIdx + 1}`;
+    const existingSerIds = new Set(project.series.map((s) => s.id));
+    let serId = rawSerId;
+    let serSuffix = 2;
+    while (existingSerIds.has(serId)) {
+      serId = `${rawSerId}-${serSuffix++}`;
+    }
+
+    const clampedSeriesName = (seriesName.trim() || headers[yColumn] || `Series ${nextIdx + 1}`).slice(
+      0,
+      MAX_NAME_CHARS,
+    );
+
     const series: SeriesConfig = {
-      id: `ser-${Date.now()}-${nextIdx + 1}`,
-      name: seriesName.trim() || headers[yColumn] || `Series ${nextIdx + 1}`,
+      id: serId,
+      name: clampedSeriesName,
       tableId: tblId,
       xColumn: Math.min(xColumn, headers.length - 1),
       yColumn: Math.min(yColumn, headers.length - 1),
@@ -231,37 +313,55 @@ export function ImportWizard() {
     errMinusCol,
     seriesName,
     importTarget,
-    project.series.length,
+    project.tables,
+    project.series,
     project.chart.theme,
   ]);
 
   const handleCommit = async () => {
     if (!previewTableAndSeries) return;
     const { table, series } = previewTableAndSeries;
+    const now = new Date().toISOString();
+
     if (importTarget === 'add' && canAddSeries) {
+      const candidateAdd: PlotLabProject = {
+        ...project,
+        updatedAt: now,
+        tables: [...project.tables, table],
+        series: [...project.series, series],
+      };
+      const check = PlotLabProjectSchema.safeParse(candidateAdd);
+      if (!check.success) {
+        setErrorMsg(check.error.issues[0]?.message ?? 'Imported dataset violates project schema limits.');
+        return;
+      }
+      try {
+        serializeProject(check.data);
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : 'Project exceeds save size limit.');
+        return;
+      }
       addImportedTableAndSeries(table, series);
       setModal(null);
       showToast('success', `Added series "${series.name}" (${previewTableAndSeries.validation.points.length} valid points).`);
       return;
     }
 
-    const now = new Date().toISOString();
-    const xLabel = headers[series.xColumn] ?? 'X';
-    const yLabel = headers[series.yColumn] ?? 'Y';
-
-    await replaceWorkspaceSafely(`Imported "${table.name}"`, (): PlotLabProject => ({
+    const xLabel = (headers[series.xColumn] ?? 'X').slice(0, MAX_NAME_CHARS);
+    const yLabel = (headers[series.yColumn] ?? 'Y').slice(0, MAX_NAME_CHARS);
+    const candidateReplace: PlotLabProject = {
       schemaVersion: SCHEMA_VERSION,
       app: APP_IDENTIFIER,
       appVersion: APP_VERSION,
       id: `proj-${Date.now()}`,
-      name: table.name.replace(/\.[^.]+$/, '') || 'Imported dataset',
+      name: (table.name.replace(/\.[^.]+$/, '') || 'Imported dataset').slice(0, MAX_NAME_CHARS),
       createdAt: now,
       updatedAt: now,
       settings: { significantDigits: project.settings.significantDigits },
       tables: [table],
       series: [series],
       chart: {
-        title: `${yLabel} vs ${xLabel}`,
+        title: `${yLabel} vs ${xLabel}`.slice(0, MAX_TITLE_CHARS),
         x: { label: xLabel, unit: '', scale: 'linear', min: null, max: null },
         y: { label: yLabel, unit: '', scale: 'linear', min: null, max: null },
         theme: project.chart.theme,
@@ -269,7 +369,21 @@ export function ImportWizard() {
         grid: true,
       },
       export: project.export,
-    }));
+    };
+
+    const check = PlotLabProjectSchema.safeParse(candidateReplace);
+    if (!check.success) {
+      setErrorMsg(check.error.issues[0]?.message ?? 'Imported dataset violates project schema limits.');
+      return;
+    }
+    try {
+      serializeProject(check.data);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Project exceeds save size limit.');
+      return;
+    }
+
+    await replaceWorkspaceSafely(`Imported "${table.name}"`, (): PlotLabProject => check.data);
   };
 
   const candidateHeaderRows = activeSheet
@@ -278,6 +392,8 @@ export function ImportWizard() {
 
   return (
     <div
+      ref={dialogRef}
+      tabIndex={-1}
       role="dialog"
       aria-modal="true"
       aria-labelledby="import-dialog-title"
@@ -422,12 +538,12 @@ export function ImportWizard() {
                       id="import-sheet-select"
                       data-testid="import-sheet-select"
                       value={sheetIdx}
-                      onChange={(e) => initializeMappingFromSheet(parsed, Number(e.target.value))}
+                      onChange={(e) => void handleSheetChange(Number(e.target.value))}
                       className="mt-1 min-h-[40px] w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-xs"
                     >
-                      {parsed.sheets.map((sh, i) => (
+                      {parsed.sheetNames.map((name, i) => (
                         <option key={i} value={i}>
-                          {sh.name} ({sh.rows.length} rows)
+                          {name}
                         </option>
                       ))}
                     </select>
@@ -547,6 +663,7 @@ export function ImportWizard() {
                   <input
                     id="import-series-name"
                     type="text"
+                    maxLength={MAX_NAME_CHARS}
                     value={seriesName}
                     onChange={(e) => setSeriesName(e.target.value)}
                     className="mt-1 min-h-[40px] w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-xs"
@@ -619,7 +736,7 @@ export function ImportWizard() {
                   <ul className="space-y-1 text-xs text-[var(--text-muted)]">
                     {previewTableAndSeries.validation.excluded.slice(0, 6).map((ex) => (
                       <li key={ex.sourceRow} className="font-mono-tabular">
-                        Row {ex.sourceRow + 1} ({ex.origin}): {formatExclusionReason(ex.reason)}
+                        Row {ex.inputRowNumber} ({ex.origin}): {formatExclusionReason(ex.reason)}
                         {ex.xRaw || ex.yRaw ? ` — [${ex.xRaw}, ${ex.yRaw}]` : ''}
                       </li>
                     ))}

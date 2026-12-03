@@ -15,10 +15,11 @@ import {
   padRaggedRows,
 } from '../../domain/parsing';
 import type { Cell } from '../../domain/project';
-import type {
-  ParsedSheetPayload,
-  WorkerParseRequest,
-  WorkerParseResponse,
+import {
+  findStructuralCsvError,
+  type ParsedSheetPayload,
+  type WorkerParseRequest,
+  type WorkerParseResponse,
 } from './importWorker';
 
 export interface ImportParseOutput {
@@ -27,7 +28,8 @@ export interface ImportParseOutput {
   encoding: string | null;
   encodingWarning: boolean;
   delimiter: string;
-  sheets: ParsedSheetPayload[];
+  sheetNames: string[];
+  sheets: Array<ParsedSheetPayload | null>;
 }
 
 function normalizeSmallRows(rawRows: string[][]): Cell[][] {
@@ -39,7 +41,9 @@ function normalizeSmallRows(rawRows: string[][]): Cell[][] {
     trimmedTrailing.pop();
   }
   if (trimmedTrailing.length > MAX_ROWS) {
-    throw new Error(`Input has ${trimmedTrailing.length.toLocaleString()} rows, exceeding the ${MAX_ROWS.toLocaleString()}-row limit.`);
+    throw new Error(
+      `Input has ${trimmedTrailing.length.toLocaleString()} rows, exceeding the ${MAX_ROWS.toLocaleString()}-row limit.`,
+    );
   }
   const out: Cell[][] = [];
   for (let r = 0; r < trimmedTrailing.length; r++) {
@@ -64,6 +68,11 @@ export function parseCsvTextSync(text: string): { delimiter: string; rows: Cell[
     skipEmptyLines: false,
     delimitersToGuess: [',', ';', '\t', '|'],
   });
+  const quoteErr = findStructuralCsvError(parsed.errors);
+  if (quoteErr) {
+    const rowHint = typeof quoteErr.row === 'number' ? ` near row ${quoteErr.row + 1}` : '';
+    throw new Error(`Malformed CSV quotes${rowHint}: ${quoteErr.message}`);
+  }
   if (parsed.errors.length > 0 && parsed.data.length === 0) {
     throw new Error(parsed.errors[0]?.message ?? 'Could not parse delimited text.');
   }
@@ -78,16 +87,25 @@ let workerSeq = 0;
 function runWorkerTask(
   req: Omit<WorkerParseRequest, 'id'>,
   signal?: AbortSignal,
-): Promise<{ delimiter: string; sheets: ParsedSheetPayload[] }> {
+): Promise<{ delimiter: string; sheetNames: string[]; sheets: ParsedSheetPayload[] }> {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new Error('Import cancelled.'));
+      return;
+    }
+
     const worker = new Worker(new URL('./importWorker.ts', import.meta.url), {
       type: 'module',
     });
     const id = ++workerSeq;
     let settled = false;
+    let timer: ReturnType<typeof globalThis.setTimeout> | undefined;
 
     const cleanup = () => {
-      window.clearTimeout(timer);
+      if (timer !== undefined) {
+        globalThis.clearTimeout(timer);
+        timer = undefined;
+      }
       if (signal) signal.removeEventListener('abort', onAbort);
       worker.terminate();
     };
@@ -99,13 +117,9 @@ function runWorkerTask(
       reject(new Error('Import cancelled.'));
     };
 
-    if (signal?.aborted) {
-      onAbort();
-      return;
-    }
     signal?.addEventListener('abort', onAbort, { once: true });
 
-    const timer = window.setTimeout(() => {
+    timer = globalThis.setTimeout(() => {
       if (settled) return;
       settled = true;
       cleanup();
@@ -119,7 +133,11 @@ function runWorkerTask(
       if (!ev.data.ok) {
         reject(new Error(ev.data.message));
       } else {
-        resolve({ delimiter: ev.data.delimiter, sheets: ev.data.sheets });
+        resolve({
+          delimiter: ev.data.delimiter,
+          sheetNames: ev.data.sheetNames,
+          sheets: ev.data.sheets,
+        });
       }
     };
 
@@ -152,14 +170,49 @@ export async function parsePastedText(text: string): Promise<ImportParseOutput> 
     encoding: 'utf-8',
     encodingWarning: false,
     delimiter,
+    sheetNames: ['Pasted data'],
     sheets: [{ name: 'Pasted data', rows }],
   };
+}
+
+export async function parseXlsxSheet(
+  file: File,
+  sheetIndex: number,
+  signal?: AbortSignal,
+): Promise<{ sheetNames: string[]; sheet: ParsedSheetPayload }> {
+  if (signal?.aborted) {
+    throw new Error('Import cancelled.');
+  }
+  if (file.size > MAX_XLSX_BYTES) {
+    throw new Error(
+      `Workbook "${file.name}" is ${(file.size / (1024 * 1024)).toFixed(1)} MB, exceeding the 10 MB XLSX limit.`,
+    );
+  }
+  const buf = await file.arrayBuffer();
+  if (signal?.aborted) {
+    throw new Error('Import cancelled.');
+  }
+  const bytes = new Uint8Array(buf);
+  const sig = checkXlsxSignature(bytes);
+  if (!sig.ok) {
+    throw new Error(sig.message);
+  }
+  const result = await runWorkerTask({ kind: 'xlsx', buffer: buf, sheetIndex }, signal);
+  const sheet = result.sheets[0];
+  if (!sheet) {
+    throw new Error('Selected worksheet is empty or unreadable.');
+  }
+  return { sheetNames: result.sheetNames, sheet };
 }
 
 export async function parseImportedFile(
   file: File,
   signal?: AbortSignal,
 ): Promise<ImportParseOutput> {
+  if (signal?.aborted) {
+    throw new Error('Import cancelled.');
+  }
+
   const lowerName = file.name.toLowerCase();
   const isXlsx = lowerName.endsWith('.xlsx');
   const isXls = lowerName.endsWith('.xls');
@@ -169,25 +222,18 @@ export async function parseImportedFile(
   }
 
   if (isXlsx) {
-    if (file.size > MAX_XLSX_BYTES) {
-      throw new Error(
-        `Workbook "${file.name}" is ${(file.size / (1024 * 1024)).toFixed(1)} MB, exceeding the 10 MB XLSX limit.`,
-      );
-    }
-    const buf = await file.arrayBuffer();
-    const bytes = new Uint8Array(buf);
-    const sig = checkXlsxSignature(bytes);
-    if (!sig.ok) {
-      throw new Error(sig.message);
-    }
-    const result = await runWorkerTask({ kind: 'xlsx', buffer: buf }, signal);
+    const first = await parseXlsxSheet(file, 0, signal);
+    const sheets: Array<ParsedSheetPayload | null> = first.sheetNames.map((_, idx) =>
+      idx === 0 ? first.sheet : null,
+    );
     return {
       kind: 'xlsx',
       fileName: file.name,
       encoding: null,
       encodingWarning: false,
       delimiter: '',
-      sheets: result.sheets,
+      sheetNames: first.sheetNames,
+      sheets,
     };
   }
 
@@ -199,8 +245,10 @@ export async function parseImportedFile(
   }
 
   const buf = await file.arrayBuffer();
+  if (signal?.aborted) {
+    throw new Error('Import cancelled.');
+  }
   const bytes = new Uint8Array(buf);
-  // Guard against someone renaming an .xls or .xlsx to .csv
   if (bytes.length >= 4 && bytes[0] === 0xd0 && bytes[1] === 0xcf && bytes[2] === 0x11 && bytes[3] === 0xe0) {
     throw new Error('This appears to be a legacy binary .xls file, not CSV text.');
   }
@@ -218,7 +266,8 @@ export async function parseImportedFile(
       encoding: decoded.encoding,
       encodingWarning: decoded.fallbackWarning,
       delimiter: result.delimiter,
-      sheets: result.sheets,
+      sheetNames: [file.name],
+      sheets: result.sheets.map((s) => ({ ...s, name: file.name })),
     };
   }
 
@@ -229,6 +278,7 @@ export async function parseImportedFile(
     encoding: decoded.encoding,
     encodingWarning: decoded.fallbackWarning,
     delimiter: syncRes.delimiter,
+    sheetNames: [file.name],
     sheets: [{ name: file.name, rows: syncRes.rows }],
   };
 }

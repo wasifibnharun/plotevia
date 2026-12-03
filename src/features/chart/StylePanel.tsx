@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { AlertCircle, HelpCircle, RotateCcw } from 'lucide-react';
 import { usePlotLabStore } from '../../app/store';
+import { MAX_NAME_CHARS, MAX_UNIT_CHARS } from '../../domain/limits';
 import { parseNumericCell } from '../../domain/parsing';
 import type { ChartTheme } from '../../domain/project';
 import { validateLogAxisCompatibility } from '../../domain/validation';
@@ -9,6 +10,7 @@ export function StylePanel() {
   const project = usePlotLabStore((s) => s.project);
   const derived = usePlotLabStore((s) => s.derived);
   const commitProjectChange = usePlotLabStore((s) => s.commitProjectChange);
+  const clearCoalesceKey = usePlotLabStore((s) => s.clearCoalesceKey);
   const applyChartThemePalette = usePlotLabStore((s) => s.applyChartThemePalette);
   const showToast = usePlotLabStore((s) => s.showToast);
 
@@ -108,11 +110,15 @@ export function StylePanel() {
           value={project.chart.title}
           onChange={(e) => {
             const val = e.target.value;
-            commitProjectChange((prev) => ({
-              ...prev,
-              chart: { ...prev.chart, title: val },
-            }));
+            commitProjectChange(
+              (prev) => ({
+                ...prev,
+                chart: { ...prev.chart, title: val },
+              }),
+              { coalesceKey: 'chart-title' },
+            );
           }}
+          onBlur={clearCoalesceKey}
           className="mt-1 min-h-[38px] w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-sm"
         />
       </div>
@@ -146,14 +152,19 @@ export function StylePanel() {
               id="x-label-input"
               data-testid="x-label-input"
               type="text"
+              maxLength={MAX_NAME_CHARS}
               value={project.chart.x.label}
               onChange={(e) => {
                 const val = e.target.value;
-                commitProjectChange((prev) => ({
-                  ...prev,
-                  chart: { ...prev.chart, x: { ...prev.chart.x, label: val } },
-                }));
+                commitProjectChange(
+                  (prev) => ({
+                    ...prev,
+                    chart: { ...prev.chart, x: { ...prev.chart.x, label: val } },
+                  }),
+                  { coalesceKey: 'x-label' },
+                );
               }}
+              onBlur={clearCoalesceKey}
               className="mt-1 min-h-[36px] w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-xs"
             />
           </div>
@@ -165,14 +176,19 @@ export function StylePanel() {
               id="x-unit-input"
               data-testid="x-unit-input"
               type="text"
+              maxLength={MAX_UNIT_CHARS}
               value={project.chart.x.unit}
               onChange={(e) => {
                 const val = e.target.value;
-                commitProjectChange((prev) => ({
-                  ...prev,
-                  chart: { ...prev.chart, x: { ...prev.chart.x, unit: val } },
-                }));
+                commitProjectChange(
+                  (prev) => ({
+                    ...prev,
+                    chart: { ...prev.chart, x: { ...prev.chart.x, unit: val } },
+                  }),
+                  { coalesceKey: 'x-unit' },
+                );
               }}
+              onBlur={clearCoalesceKey}
               className="mt-1 min-h-[36px] w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-xs"
             />
           </div>
@@ -296,14 +312,19 @@ export function StylePanel() {
               id="y-label-input"
               data-testid="y-label-input"
               type="text"
+              maxLength={MAX_NAME_CHARS}
               value={project.chart.y.label}
               onChange={(e) => {
                 const val = e.target.value;
-                commitProjectChange((prev) => ({
-                  ...prev,
-                  chart: { ...prev.chart, y: { ...prev.chart.y, label: val } },
-                }));
+                commitProjectChange(
+                  (prev) => ({
+                    ...prev,
+                    chart: { ...prev.chart, y: { ...prev.chart.y, label: val } },
+                  }),
+                  { coalesceKey: 'y-label' },
+                );
               }}
+              onBlur={clearCoalesceKey}
               className="mt-1 min-h-[36px] w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-xs"
             />
           </div>
@@ -315,14 +336,19 @@ export function StylePanel() {
               id="y-unit-input"
               data-testid="y-unit-input"
               type="text"
+              maxLength={MAX_UNIT_CHARS}
               value={project.chart.y.unit}
               onChange={(e) => {
                 const val = e.target.value;
-                commitProjectChange((prev) => ({
-                  ...prev,
-                  chart: { ...prev.chart, y: { ...prev.chart.y, unit: val } },
-                }));
+                commitProjectChange(
+                  (prev) => ({
+                    ...prev,
+                    chart: { ...prev.chart, y: { ...prev.chart.y, unit: val } },
+                  }),
+                  { coalesceKey: 'y-unit' },
+                );
               }}
+              onBlur={clearCoalesceKey}
               className="mt-1 min-h-[36px] w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2 text-xs"
             />
           </div>

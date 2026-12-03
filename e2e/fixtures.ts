@@ -7,27 +7,39 @@ export const test = base.extend<{ networkGuard: void }>({
       const violations: string[] = [];
       const consoleErrors: string[] = [];
       const pageErrors: string[] = [];
+      let sawCspDocumentResponse = false;
 
-      page.on('request', (req) => {
+      await page.route('**/*', async (route) => {
+        const req = route.request();
         const url = req.url();
-        if (url.startsWith('data:') || url.startsWith('blob:')) return;
+        if (url.startsWith('data:') || url.startsWith('blob:')) {
+          await route.continue();
+          return;
+        }
         let reqOrigin: string;
         try {
           reqOrigin = new URL(url).origin;
         } catch {
           violations.push(`Unparseable request URL: ${url}`);
+          await route.abort('blockedbyclient');
           return;
         }
         if (reqOrigin !== origin) {
           violations.push(`Cross-origin request blocked by guard: ${req.method()} ${url}`);
+          await route.abort('blockedbyclient');
+          return;
         }
         if (req.method() !== 'GET') {
           violations.push(`Non-GET request blocked by guard: ${req.method()} ${url}`);
+          await route.abort('blockedbyclient');
+          return;
         }
+        await route.continue();
       });
 
       page.on('response', (res) => {
-        if (res.url() === `${origin}/`) {
+        if (res.url() === `${origin}/` && res.status() !== 304) {
+          sawCspDocumentResponse = true;
           const csp = res.headers()['content-security-policy'] ?? '';
           if (!csp.includes("script-src 'self'")) {
             violations.push(`Missing strict script-src 'self' CSP header: ${csp}`);
@@ -50,6 +62,10 @@ export const test = base.extend<{ networkGuard: void }>({
 
       await use();
 
+      expect(
+        sawCspDocumentResponse,
+        'Expected a non-304 document response with strict CSP header',
+      ).toBe(true);
       expect(violations, `Network/CSP guard violations:\n${violations.join('\n')}`).toEqual([]);
       expect(pageErrors, `Uncaught page errors:\n${pageErrors.join('\n')}`).toEqual([]);
       expect(consoleErrors, `Console errors:\n${consoleErrors.join('\n')}`).toEqual([]);

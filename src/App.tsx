@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { AlertTriangle, RotateCcw, X } from 'lucide-react';
 import { usePlotLabStore } from './app/store';
+import { PROJECT_FILE_EXTENSION } from './config/brand';
 import { BottomDrawer } from './components/BottomDrawer';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { InfoModal } from './components/InfoModal';
@@ -45,12 +46,14 @@ export function App() {
     void initializeApp();
 
     const onVisibilityOrHide = () => {
-      if (document.visibilityState === 'hidden') {
+      if (document.visibilityState === 'hidden' && usePlotLabStore.getState().autosaveStatus === 'saving') {
         void flushAutosaveNow();
       }
     };
     const onPageHide = () => {
-      void flushAutosaveNow();
+      if (usePlotLabStore.getState().autosaveStatus === 'saving') {
+        void flushAutosaveNow();
+      }
     };
     window.addEventListener('pagehide', onPageHide);
     document.addEventListener('visibilitychange', onVisibilityOrHide);
@@ -117,7 +120,7 @@ export function App() {
             <div className="flex items-center gap-2">
               <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
               <span>
-                Autosave is off: {autosaveError ?? 'Storage unavailable'}. Use Save (.plotlab.json) to keep your work.
+                Autosave is off: {autosaveError ?? 'Storage unavailable'}. Use Save ({PROJECT_FILE_EXTENSION}) to keep your work.
               </span>
             </div>
           </div>

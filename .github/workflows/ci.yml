@@ -25,6 +25,10 @@ jobs:
             exit 1
           fi
           test ! -f dist/404.html
+          test -f dist/LICENSE.txt
+          grep -q "MIT License" dist/LICENSE.txt
+          test -f dist/THIRD_PARTY_NOTICES.txt
+          grep -q "Plotly Technologies Inc." dist/THIRD_PARTY_NOTICES.txt
       - name: Cache Playwright browsers
         uses: actions/cache@v4
         id: playwright-cache

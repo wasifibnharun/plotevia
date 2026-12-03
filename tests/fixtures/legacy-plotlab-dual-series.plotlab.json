@@ -1,0 +1,142 @@
+{
+  "schemaVersion": 1,
+  "app": "plotlab",
+  "appVersion": "1.1.0",
+  "id": "legacy-dual-proj",
+  "name": "Legacy Dual Series Experiment",
+  "createdAt": "2026-12-01T11:00:00.000Z",
+  "updatedAt": "2026-12-02T15:45:00.000Z",
+  "settings": {
+    "significantDigits": 8
+  },
+  "tables": [
+    {
+      "id": "tbl-legacy-spring",
+      "name": "SAMPLE_QUADRATIC.csv",
+      "headers": [
+        "Displacement (m)",
+        "Force (N)"
+      ],
+      "rows": [
+        ["-2", "3"],
+        ["-1", "2"],
+        ["0", "3"],
+        ["1", "6"],
+        ["2", "11"]
+      ],
+      "source": {
+        "kind": "sample",
+        "fileName": "SAMPLE_QUADRATIC.csv",
+        "sheetName": null,
+        "headerRowIndex": 0,
+        "decimalSeparator": ".",
+        "encoding": "utf-8"
+      }
+    },
+    {
+      "id": "tbl-legacy-iv",
+      "name": "SAMPLE_NOISY.csv",
+      "headers": [
+        "Voltage (V)",
+        "Current (mA)",
+        "Err+ (mA)",
+        "Err- (mA)"
+      ],
+      "rows": [
+        ["0.5", "1.07", "0.08", "0.06"],
+        ["1.0", "2.01", "0.07", "0.05"],
+        ["1.5", "2.93", "0.09", "0.07"],
+        ["2.0", "4.04", "0.1", "0.08"],
+        ["2.5", "4.97", "0.09", "0.07"],
+        ["3.0", "6.08", "0.1", "0.09"]
+      ],
+      "source": {
+        "kind": "csv",
+        "fileName": "SAMPLE_NOISY.csv",
+        "sheetName": null,
+        "headerRowIndex": 0,
+        "decimalSeparator": ".",
+        "encoding": "utf-8"
+      }
+    }
+  ],
+  "series": [
+    {
+      "id": "ser-legacy-quad",
+      "name": "Spring force",
+      "tableId": "tbl-legacy-spring",
+      "xColumn": 0,
+      "yColumn": 1,
+      "errorBars": {
+        "mode": "none"
+      },
+      "visible": true,
+      "style": {
+        "color": "#60A5FA",
+        "marker": "diamond",
+        "markerSize": 9,
+        "showMarkers": true,
+        "showLine": false,
+        "lineWidth": 2
+      },
+      "fit": {
+        "kind": "quadratic",
+        "visible": true,
+        "showEquationOnChart": true
+      }
+    },
+    {
+      "id": "ser-legacy-iv",
+      "name": "Measured current",
+      "tableId": "tbl-legacy-iv",
+      "xColumn": 0,
+      "yColumn": 1,
+      "errorBars": {
+        "mode": "asymmetric",
+        "plusColumn": 2,
+        "minusColumn": 3
+      },
+      "visible": true,
+      "style": {
+        "color": "#34D399",
+        "marker": "triangle-up",
+        "markerSize": 8,
+        "showMarkers": true,
+        "showLine": true,
+        "lineWidth": 2.5
+      },
+      "fit": {
+        "kind": "linear",
+        "visible": true,
+        "showEquationOnChart": false
+      }
+    }
+  ],
+  "chart": {
+    "title": "Legacy Dual Series Benchmark",
+    "x": {
+      "label": "Input",
+      "unit": "m",
+      "scale": "linear",
+      "min": null,
+      "max": null
+    },
+    "y": {
+      "label": "Response",
+      "unit": "N",
+      "scale": "linear",
+      "min": 0,
+      "max": 14
+    },
+    "theme": "modern-dark",
+    "legend": true,
+    "grid": true
+  },
+  "export": {
+    "preset": "slide",
+    "width": 1280,
+    "height": 720,
+    "scale": 2,
+    "transparent": false
+  }
+}

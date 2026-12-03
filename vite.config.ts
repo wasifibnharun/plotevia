@@ -1,6 +1,8 @@
+import { resolve } from 'node:path';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
+import { generateDistNotices } from './scripts/generate-notices.mjs';
 
 const securityHeaders = {
   'Content-Security-Policy':
@@ -11,7 +13,16 @@ const securityHeaders = {
 };
 
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [
+    react(),
+    tailwindcss(),
+    {
+      name: 'plotevia-notices',
+      async closeBundle() {
+        await generateDistNotices(process.cwd(), resolve(process.cwd(), 'dist'));
+      },
+    },
+  ],
   worker: {
     format: 'es',
   },

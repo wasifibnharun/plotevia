@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { test, expect } from './fixtures';
 
-test('Journey C: Customize 2 series -> save .plotlab.json -> reload -> reopen -> corrupt/future rejected safely', async ({
+test('Journey C: Customize 2 series -> save .plotevia.json -> reload -> reopen -> corrupt/future rejected safely', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
@@ -22,11 +22,11 @@ test('Journey C: Customize 2 series -> save .plotlab.json -> reload -> reopen ->
   await page.getByTestId('panel-tab-fit').click();
   await page.getByTestId('fit-kind-linear').click();
 
-  // Save .plotlab.json
+  // Save .plotevia.json
   const dlPromise = page.waitForEvent('download');
   await page.getByTestId('save-project-btn').click();
   const dl = await dlPromise;
-  expect(dl.suggestedFilename()).toMatch(/\.plotlab\.json$/);
+  expect(dl.suggestedFilename()).toMatch(/\.plotevia\.json$/);
   const savedJsonText = readFileSync((await dl.path())!, 'utf8');
 
   // Switch to blank workspace and reload
@@ -37,9 +37,9 @@ test('Journey C: Customize 2 series -> save .plotlab.json -> reload -> reopen ->
     timeout: 15_000,
   });
 
-  // Reopen saved .plotlab.json
+  // Reopen saved .plotevia.json
   await page.getByTestId('open-project-file-input').setInputFiles({
-    name: 'dual-channel.plotlab.json',
+    name: 'dual-channel.plotevia.json',
     mimeType: 'application/json',
     buffer: Buffer.from(savedJsonText, 'utf8'),
   });
@@ -68,6 +68,6 @@ test('Journey C: Customize 2 series -> save .plotlab.json -> reload -> reopen ->
     mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify(parsed), 'utf8'),
   });
-  await expect(page.getByTestId('app-toast')).toContainText('newer PlotLab');
+  await expect(page.getByTestId('app-toast')).toContainText('newer Plotevia');
   await expect(page.getByTestId('series-name-input')).toHaveValue('Secondary channel');
 });

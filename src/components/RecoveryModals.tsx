@@ -1,5 +1,25 @@
+import { useRef, type ReactNode } from 'react';
 import { AlertTriangle, Download, RotateCcw, Trash2 } from 'lucide-react';
 import { usePlotLabStore } from '../app/store';
+import { APP_NAME, LEGACY_PROJECT_FILE_EXTENSION, PROJECT_FILE_EXTENSION } from '../config/brand';
+import { useDialogFocus } from '../hooks/useDialogFocus';
+
+function RecoveryDialogShell({ labelledBy, children }: { labelledBy: string; children: ReactNode }) {
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  useDialogFocus(dialogRef);
+  return (
+    <div
+      ref={dialogRef}
+      tabIndex={-1}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={labelledBy}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+    >
+      {children}
+    </div>
+  );
+}
 
 export function RecoveryModals() {
   const corruptAutosave = usePlotLabStore((s) => s.corruptAutosave);
@@ -17,7 +37,7 @@ export function RecoveryModals() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `plotlab-corrupt-autosave-${Date.now()}.json`;
+      a.download = `plotevia-corrupt-autosave-${Date.now()}.json`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -25,12 +45,7 @@ export function RecoveryModals() {
     };
 
     return (
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="corrupt-autosave-title"
-        className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
-      >
+      <RecoveryDialogShell labelledBy="corrupt-autosave-title">
         <div className="w-full max-w-lg rounded-2xl border border-red-500/40 bg-[var(--bg-surface)] p-5 text-[var(--text-primary)] shadow-2xl space-y-4">
           <div className="flex items-center gap-2 text-[var(--status-error)]">
             <AlertTriangle className="h-5 w-5 shrink-0" aria-hidden="true" />
@@ -39,7 +54,7 @@ export function RecoveryModals() {
             </h2>
           </div>
           <p className="text-sm text-[var(--text-muted)]">
-            {corruptAutosave.message} PlotLab preserved the raw autosave record in browser storage so nothing is lost.
+            {corruptAutosave.message} {APP_NAME} preserved the raw autosave record in browser storage so nothing is lost.
           </p>
           <div className="flex flex-wrap gap-2">
             <button
@@ -71,18 +86,13 @@ export function RecoveryModals() {
             </button>
           </div>
         </div>
-      </div>
+      </RecoveryDialogShell>
     );
   }
 
   if (modal === 'snapshot-warning' && pendingReplacement) {
     return (
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="snapshot-warn-title"
-        className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
-      >
+      <RecoveryDialogShell labelledBy="snapshot-warn-title">
         <div className="w-full max-w-md rounded-2xl border border-amber-500/40 bg-[var(--bg-surface)] p-5 space-y-4">
           <div className="flex items-center gap-2 text-[var(--status-warning)]">
             <AlertTriangle className="h-5 w-5" aria-hidden="true" />
@@ -110,18 +120,13 @@ export function RecoveryModals() {
             </button>
           </div>
         </div>
-      </div>
+      </RecoveryDialogShell>
     );
   }
 
   if (modal === 'clear-data') {
     return (
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="clear-data-title"
-        className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
-      >
+      <RecoveryDialogShell labelledBy="clear-data-title">
         <div className="w-full max-w-md rounded-2xl border border-red-500/40 bg-[var(--bg-surface)] p-5 space-y-4">
           <div className="flex items-center gap-2 text-[var(--status-error)]">
             <AlertTriangle className="h-5 w-5" aria-hidden="true" />
@@ -130,7 +135,7 @@ export function RecoveryModals() {
             </h2>
           </div>
           <p className="text-sm text-[var(--text-muted)]">
-            This permanently deletes both the current and previous autosaved workspaces from IndexedDB on this device. Downloaded <code>.plotlab.json</code> files are not affected.
+            This permanently deletes both the current and previous autosaved workspaces from IndexedDB on this device. Downloaded <code>{PROJECT_FILE_EXTENSION}</code> and <code>{LEGACY_PROJECT_FILE_EXTENSION}</code> files are not affected.
           </p>
           <div className="flex justify-end gap-2">
             <button
@@ -150,7 +155,7 @@ export function RecoveryModals() {
             </button>
           </div>
         </div>
-      </div>
+      </RecoveryDialogShell>
     );
   }
 

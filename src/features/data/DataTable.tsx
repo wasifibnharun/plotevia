@@ -2,7 +2,7 @@ import { useRef, useState, type KeyboardEvent } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { AlertCircle, ArrowUpDown, CheckCircle2, Columns, Plus, Trash2 } from 'lucide-react';
 import { usePlotLabStore } from '../../app/store';
-import { MAX_COLS, MAX_ROWS } from '../../domain/limits';
+import { MAX_COLS, MAX_HEADER_CHARS, MAX_ROWS } from '../../domain/limits';
 import { formatExclusionReason, parseNumericCell } from '../../domain/parsing';
 
 export function DataTable() {
@@ -73,7 +73,7 @@ export function DataTable() {
   };
 
   const commitHeaderEdit = (c: number, rawDraft: string) => {
-    const trimmed = rawDraft.trim() || `Column ${c + 1}`;
+    const trimmed = (rawDraft.trim() || `Column ${c + 1}`).slice(0, MAX_HEADER_CHARS);
     if (table.headers[c] === trimmed) {
       setEditingHeader(null);
       return;
@@ -99,7 +99,13 @@ export function DataTable() {
       ...prev,
       tables: prev.tables.map((t) =>
         t.id === table.id
-          ? { ...t, rows: [...t.rows, Array.from({ length: t.headers.length }, () => null)] }
+          ? {
+              ...t,
+              rows: [...t.rows, Array.from({ length: t.headers.length }, () => null)],
+              rowNumbers: t.rowNumbers
+                ? [...t.rowNumbers, Math.max(0, ...t.rowNumbers) + 1]
+                : undefined,
+            }
           : t,
       ),
     }));
@@ -110,7 +116,11 @@ export function DataTable() {
       ...prev,
       tables: prev.tables.map((t) =>
         t.id === table.id
-          ? { ...t, rows: t.rows.filter((_, idx) => idx !== rIdx) }
+          ? {
+              ...t,
+              rows: t.rows.filter((_, idx) => idx !== rIdx),
+              rowNumbers: t.rowNumbers ? t.rowNumbers.filter((_, idx) => idx !== rIdx) : undefined,
+            }
           : t,
       ),
     }));
@@ -142,15 +152,24 @@ export function DataTable() {
       ...prev,
       tables: prev.tables.map((t) => {
         if (t.id !== table.id) return t;
-        const sorted = [...t.rows].sort((a, b) => {
-          const pa = parseNumericCell(a[xCol], decSep);
-          const pb = parseNumericCell(b[xCol], decSep);
+        const baseStart = t.source.headerRowIndex !== null ? t.source.headerRowIndex + 2 : 1;
+        const indexed = t.rows.map((row, i) => ({
+          row,
+          rowNumber: t.rowNumbers?.[i] ?? (baseStart + i),
+        }));
+        indexed.sort((a, b) => {
+          const pa = parseNumericCell(a.row[xCol], decSep);
+          const pb = parseNumericCell(b.row[xCol], decSep);
           if (pa.ok && pb.ok) return pa.value - pb.value;
           if (pa.ok) return -1;
           if (pb.ok) return 1;
           return 0;
         });
-        return { ...t, rows: sorted };
+        return {
+          ...t,
+          rows: indexed.map((item) => item.row),
+          rowNumbers: indexed.map((item) => item.rowNumber),
+        };
       }),
     }));
     showToast('info', 'Sorted table by X (undoable; line mode connects points in row order).');
@@ -259,6 +278,7 @@ export function DataTable() {
                     <input
                       type="text"
                       autoFocus
+                      maxLength={MAX_HEADER_CHARS}
                       aria-label={`Rename column ${h}`}
                       value={editingHeader.draft}
                       onChange={(e) => setEditingHeader({ c: cIdx, draft: e.target.value })}

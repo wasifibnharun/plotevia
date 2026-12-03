@@ -66,4 +66,31 @@ describe('Plotly Adapter Safety, Escaping, Log Ranges & Multi-series', () => {
     // 5 data traces + 1 linear fit trace for Channel 1
     expect(fig.data).toHaveLength(6);
   });
+
+  it('P1-1 / P1-2 / P1-4: Honors one-sided bounds, wraps 120-char narrow W titles for 300px export, and isolates omitted asymmetric error bars', () => {
+    const proj = EXAMPLE_REGISTRY.calibration.buildProject('2026-12-03T10:00:00.000Z');
+    proj.chart.x.min = 2;
+    proj.chart.x.max = null;
+    proj.chart.title = 'W'.repeat(120);
+
+    const val = validateSeriesData(proj.series[0]!, proj.tables[0]);
+    const validations = new Map([[proj.series[0]!.id, val]]);
+    const fits = new Map<string, FitResult>([[proj.series[0]!.id, { ok: false, kind: 'none', reason: 'none-selected', n: 5, distinctX: 5, message: '' }]]);
+
+    const fig = buildPlotlyFigure(proj, validations, fits, {
+      forExport: true,
+      exportWidth: 300,
+      exportHeight: 300,
+    });
+    expect(fig.layout.xaxis?.autorange).toBe(false);
+    expect(fig.layout.xaxis?.range?.[0]).toBe(2);
+    expect((fig.layout.xaxis?.range?.[1] ?? 0) > 2).toBe(true);
+
+    // Every wrapped line of 120 uppercase W's must be short enough for 300px export width
+    const titleLines = (fig.layout.title?.text ?? '').split('<br>');
+    expect(titleLines.length).toBeGreaterThanOrEqual(5);
+    const titleFontSize = fig.layout.title?.font?.size ?? 18;
+    expect(titleFontSize).toBeLessThanOrEqual(12);
+    expect(titleLines.every((l) => l.length * titleFontSize <= 265)).toBe(true);
+  });
 });

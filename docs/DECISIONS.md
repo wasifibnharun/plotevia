@@ -1,4 +1,4 @@
-# PlotLab Engineering Decisions Log
+# Plotevia Engineering Decisions Log
 
 ## 1. Audited v1.1 Scope & Package Selection (Phase 0)
 - **Date:** 2026-12-03
@@ -21,3 +21,10 @@
 - `src/domain/numerics.ts` computes all linear and quadratic OLS regressions using corrected two-pass means and scale-free centered moments (avoiding `1e200²` overflow), Householder QR for quadratic `[1, t, t²]`, and centered-basis evaluation.
 - `src/domain/parsing.ts` implements the strict PRD §4.2 grammar; ESLint `no-restricted-syntax` blocks calling `parseFloat`/`Number.parseFloat` outside `src/domain/parsing.ts`.
 - `vite.config.ts` uses Rollup/Rolldown function-form `manualChunks(id)` (required by Vite 8) to isolate `plotly` and `xlsx` into lazy chunks.
+
+## 3. PlotLab → Plotevia Rebrand & Schema-v1 Compatibility Contract (2026-12-03)
+- **Public brand:** Renamed to **Plotevia** (`Scientific graphing, beautifully simple.`) across `src/config/brand.ts`, `index.html`, icons (`public/favicon.svg`, `public/logo.svg`, `public/apple-touch-icon.png`), social preview card (`public/og-card.png`), UI modals/banners, TXT summary exports, and `package.json`/`package-lock.json`.
+- **Persisted schema & storage preservation:** Kept `SCHEMA_VERSION = 1`, project discriminator `app: "plotlab"`, IndexedDB database `plotlab` (`workspace` store, `current` / `previous` keys), Web Lock `plotlab-autosave`, BroadcastChannel `plotlab-tabs`, and `localStorage` key `plotlab-ui-theme` unchanged so existing users never lose autosaved workspaces or `.plotlab.json` projects.
+- **File extension policy:** New project saves download as `.plotevia.json` (`PROJECT_FILE_EXTENSION`); project Open accepts both `.plotevia.json` and legacy `.plotlab.json` (`PROJECT_FILE_ACCEPT`).
+- **Internal TS symbols:** Kept internal symbol names (`PlotLabProject`, `PlotLabProjectSchema`, `PlotLabStoreState`, `usePlotLabStore`) unchanged to avoid cross-module churn without user-visible benefit.
+- **Historical specification preservation:** Original build specifications (`00_START_HERE.md`, `PRD.md`, `DESIGN_SYSTEM.md`, `ARCHITECTURE.md`, `IMPLEMENTATION_PLAN.md`, `QA_RELEASE_CHECKLIST.md`, `AGENTS.md`, audits/prompts) were preserved as historical engineering records.

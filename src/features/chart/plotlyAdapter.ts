@@ -173,6 +173,121 @@ export function plotlyRangeToDataRange(
   return [r0, r1];
 }
 
+function estimateCharWidthPx(ch: string, fontSizePx: number): number {
+  if (ch === ' ') return fontSizePx * 0.34;
+  if ('WM'.includes(ch)) return fontSizePx * 1.02;
+  if ('mw'.includes(ch)) return fontSizePx * 0.84;
+  if (/[A-Z]/.test(ch)) return fontSizePx * 0.76;
+  if (/[ilI.,:;!|()[\]]/.test(ch)) return fontSizePx * 0.34;
+  return fontSizePx * 0.58;
+}
+
+/**
+ * Width-aware title wrapper that escapes HTML entities and prevents horizontal SVG/PNG clipping
+ * across all supported export widths (300–4000 px), including unbroken uppercase tokens like "WWWW...".
+ */
+export function wrapAndEscapeTitleToWidth(
+  rawTitle: string,
+  maxWidthPx: number,
+  fontSizePx: number,
+): { html: string; lineCount: number } {
+  const trimmed = rawTitle.trim();
+  if (!trimmed) return { html: '', lineCount: 0 };
+
+  const safeBudget = Math.max(40, maxWidthPx);
+  const words = trimmed.split(/\s+/);
+  const lines: string[] = [];
+  let current = '';
+  let currentWidth = 0;
+
+  const measureText = (txt: string) => {
+    let w = 0;
+    for (const ch of txt) w += estimateCharWidthPx(ch, fontSizePx);
+    return w;
+  };
+
+  const pushHardWrappedToken = (token: string) => {
+    let chunk = '';
+    let chunkW = 0;
+    for (const ch of token) {
+      const cw = estimateCharWidthPx(ch, fontSizePx);
+      if (chunk && chunkW + cw > safeBudget) {
+        lines.push(escapePlotlyHtml(chunk));
+        chunk = ch;
+        chunkW = cw;
+      } else {
+        chunk += ch;
+        chunkW += cw;
+      }
+    }
+    current = chunk;
+    currentWidth = chunkW;
+  };
+
+  for (const word of words) {
+    const wordWidth = measureText(word);
+    if (!current) {
+      if (wordWidth <= safeBudget) {
+        current = word;
+        currentWidth = wordWidth;
+      } else {
+        pushHardWrappedToken(word);
+      }
+      continue;
+    }
+
+    const spaceWidth = estimateCharWidthPx(' ', fontSizePx);
+    if (currentWidth + spaceWidth + wordWidth <= safeBudget) {
+      current = `${current} ${word}`;
+      currentWidth += spaceWidth + wordWidth;
+    } else {
+      lines.push(escapePlotlyHtml(current));
+      if (wordWidth <= safeBudget) {
+        current = word;
+        currentWidth = wordWidth;
+      } else {
+        pushHardWrappedToken(word);
+      }
+    }
+  }
+  if (current) lines.push(escapePlotlyHtml(current));
+
+  return { html: lines.join('<br>'), lineCount: lines.length };
+}
+
+export function resolveAxisPlotlyRange(
+  min: number | null,
+  max: number | null,
+  dataMin: number | null,
+  dataMax: number | null,
+  scale: 'linear' | 'log',
+): [number, number] | undefined {
+  if (min === null && max === null) return undefined;
+  if (min !== null && max !== null) {
+    return dataRangeToPlotlyRange(min, max, scale);
+  }
+  if (min !== null) {
+    if (scale === 'log') {
+      if (min <= 0) return undefined;
+      const upper = dataMax !== null && dataMax > min ? dataMax * 1.15 : min * 10;
+      return [Math.log10(min), Math.log10(upper)];
+    }
+    const pad = dataMax !== null && dataMax > min ? Math.max((dataMax - min) * 0.05, 1e-6 * Math.abs(min) || 1) : Math.max(Math.abs(min) * 0.2, 1);
+    const upper = dataMax !== null && dataMax > min ? dataMax + pad : min + pad;
+    return [min, upper];
+  }
+  // Only max is specified
+  const boundMax = max!;
+  if (scale === 'log') {
+    if (boundMax <= 0) return undefined;
+    const lower = dataMin !== null && dataMin > 0 && dataMin < boundMax ? dataMin * 0.85 : boundMax / 10;
+    return [Math.log10(lower), Math.log10(boundMax)];
+  }
+  const pad = dataMin !== null && dataMin < boundMax ? Math.max((boundMax - dataMin) * 0.05, 1e-6 * Math.abs(boundMax) || 1) : Math.max(Math.abs(boundMax) * 0.2, 1);
+  const lower = dataMin !== null && dataMin < boundMax ? dataMin - pad : boundMax - pad;
+  return [lower, boundMax];
+}
+
 export interface BuildFigureOptions {
   forExport?: boolean;
   exportWidth?: number;
@@ -205,6 +320,20 @@ export function buildPlotlyFigure(
 
   const xLabelEsc = escapePlotlyHtml(project.chart.x.label.trim() || 'X');
   const yLabelEsc = escapePlotlyHtml(project.chart.y.label.trim() || 'Y');
+  let xDataMin: number | null = null;
+  let xDataMax: number | null = null;
+  let yDataMin: number | null = null;
+  let yDataMax: number | null = null;
+  const trackExtents = (xVal: number, yVal: number) => {
+    if (Number.isFinite(xVal)) {
+      if (xDataMin === null || xVal < xDataMin) xDataMin = xVal;
+      if (xDataMax === null || xVal > xDataMax) xDataMax = xVal;
+    }
+    if (Number.isFinite(yVal)) {
+      if (yDataMin === null || yVal < yDataMin) yDataMin = yVal;
+      if (yDataMax === null || yVal > yDataMax) yDataMax = yVal;
+    }
+  };
 
   if (!options.pointLimitExceeded) {
     for (const series of project.series) {
@@ -215,27 +344,40 @@ export function buildPlotlyFigure(
       const xs: number[] = [];
       const ys: number[] = [];
       const customdata: Array<[string, string, number]> = [];
-      const errPlus: Array<number | null> = [];
-      const errMinus: Array<number | null> = [];
-      let hasAnyErrorBar = false;
+      const errXs: number[] = [];
+      const errYs: number[] = [];
+      const errPlus: number[] = [];
+      const errMinus: number[] = [];
 
       for (const pt of val.points) {
         if (project.chart.x.scale === 'log' && pt.x <= 0) continue;
         if (project.chart.y.scale === 'log' && pt.y <= 0) continue;
         xs.push(pt.x);
         ys.push(pt.y);
+        trackExtents(pt.x, pt.y);
         customdata.push([
           escapePlotlyHtml(String(pt.x)),
           escapePlotlyHtml(String(pt.y)),
-          pt.sourceRow + 1,
+          pt.inputRowNumber,
         ]);
 
-        if (series.errorBars.mode !== 'none') {
-          if (pt.yErrPlus !== null || pt.yErrMinus !== null) {
-            hasAnyErrorBar = true;
-          }
+        if (series.errorBars.mode === 'symmetric' && pt.yErrPlus !== null) {
+          errXs.push(pt.x);
+          errYs.push(pt.y);
+          errPlus.push(pt.yErrPlus);
+          trackExtents(pt.x, pt.y + pt.yErrPlus);
+          trackExtents(pt.x, pt.y - pt.yErrPlus);
+        } else if (
+          series.errorBars.mode === 'asymmetric' &&
+          pt.yErrPlus !== null &&
+          pt.yErrMinus !== null
+        ) {
+          errXs.push(pt.x);
+          errYs.push(pt.y);
           errPlus.push(pt.yErrPlus);
           errMinus.push(pt.yErrMinus);
+          trackExtents(pt.x, pt.y + pt.yErrPlus);
+          trackExtents(pt.x, pt.y - pt.yErrMinus);
         }
       }
 
@@ -271,31 +413,53 @@ export function buildPlotlyFigure(
         showlegend: true,
       };
 
-      if (series.errorBars.mode !== 'none' && hasAnyErrorBar) {
-        trace.error_y =
-          series.errorBars.mode === 'symmetric'
-            ? {
-                type: 'data',
-                array: errPlus,
-                symmetric: true,
-                visible: true,
-                color: series.style.color,
-                thickness: 1.5,
-                width: 4,
-              }
-            : {
-                type: 'data',
-                array: errPlus,
-                arrayminus: errMinus,
-                symmetric: false,
-                visible: true,
-                color: series.style.color,
-                thickness: 1.5,
-                width: 4,
-              };
+      const allHaveErrors = errXs.length > 0 && errXs.length === xs.length;
+      const errorConfig =
+        series.errorBars.mode === 'symmetric'
+          ? {
+              type: 'data' as const,
+              array: errPlus,
+              symmetric: true,
+              visible: true,
+              color: series.style.color,
+              thickness: 1.5,
+              width: 4,
+            }
+          : {
+              type: 'data' as const,
+              array: errPlus,
+              arrayminus: errMinus,
+              symmetric: false,
+              visible: true,
+              color: series.style.color,
+              thickness: 1.5,
+              width: 4,
+            };
+
+      if (series.errorBars.mode !== 'none' && allHaveErrors) {
+        trace.error_y = errorConfig;
       }
 
       data.push(trace);
+
+      // Attach companion error-bar-only trace if some points had omitted error bars so Plotly
+      // never draws phantom caps or partial bars for null/invalid error entries (P1-4).
+      if (series.errorBars.mode !== 'none' && errXs.length > 0 && !allHaveErrors) {
+        data.push({
+          type: 'scatter',
+          mode: 'markers',
+          name: `${seriesNameEsc} error bars`,
+          x: errXs,
+          y: errYs,
+          hoverinfo: 'skip',
+          marker: {
+            color: 'rgba(0,0,0,0)',
+            size: 1,
+          },
+          error_y: errorConfig,
+          showlegend: false,
+        });
+      }
 
       // Fit curve overlay
       const fit = fits.get(series.id);
@@ -303,6 +467,9 @@ export function buildPlotlyFigure(
         const sampled = sampleFitCurve(fit, project.chart.x.scale, project.chart.y.scale, 256);
         omittedLogFitCount += sampled.omittedNonPositiveCount;
         if (sampled.xs.length > 0) {
+          for (let k = 0; k < sampled.xs.length; k++) {
+            trackExtents(sampled.xs[k]!, sampled.ys[k]!);
+          }
           const fitKindLabel = fit.kind === 'linear' ? 'Linear fit' : 'Quadratic fit';
           data.push({
             type: 'scatter',
@@ -341,17 +508,29 @@ export function buildPlotlyFigure(
     }
   }
 
-  const maxTitleChars = forExport && options.exportWidth ? Math.max(28, Math.floor(options.exportWidth / 15)) : 56;
-  const wrappedTitle = wrapAndEscapeTitle(project.chart.title, maxTitleChars);
+  let titleSize = project.chart.theme === 'presentation' ? 20 : 18;
+  if (forExport && options.exportWidth) {
+    if (options.exportWidth <= 360) titleSize = 11;
+    else if (options.exportWidth <= 520) titleSize = 14;
+    else if (options.exportWidth <= 720) titleSize = 16;
+  }
 
-  const xRange = dataRangeToPlotlyRange(
+  const availableTitleWidth =
+    forExport && options.exportWidth ? Math.max(180, options.exportWidth - 36) : 560;
+  const wrappedTitle = wrapAndEscapeTitleToWidth(project.chart.title, availableTitleWidth, titleSize);
+
+  const xRange = resolveAxisPlotlyRange(
     project.chart.x.min,
     project.chart.x.max,
+    xDataMin,
+    xDataMax,
     project.chart.x.scale,
   );
-  const yRange = dataRangeToPlotlyRange(
+  const yRange = resolveAxisPlotlyRange(
     project.chart.y.min,
     project.chart.y.max,
+    yDataMin,
+    yDataMax,
     project.chart.y.scale,
   );
 
@@ -381,9 +560,10 @@ export function buildPlotlyFigure(
         ]
       : [];
 
-  const titleSize = project.chart.theme === 'presentation' ? 20 : 18;
-  const axisSize = project.chart.theme === 'presentation' ? 15 : 14;
-  const topMargin = wrappedTitle.html ? 48 + wrappedTitle.lineCount * 24 : 36;
+  const isCompactExport = forExport && (options.exportWidth ?? 900) <= 380;
+  const axisSize = isCompactExport ? 11 : project.chart.theme === 'presentation' ? 15 : 14;
+  const lineHeight = titleSize + 5;
+  const topMargin = wrappedTitle.html ? Math.max(40, 26 + wrappedTitle.lineCount * lineHeight) : 36;
 
   const layout: PlotlyLayout = {
     title: wrappedTitle.html
@@ -451,10 +631,10 @@ export function buildPlotlyFigure(
     },
     annotations,
     margin: {
-      l: 68,
-      r: 28,
+      l: isCompactExport ? 48 : 68,
+      r: isCompactExport ? 16 : 28,
       t: topMargin,
-      b: project.chart.legend ? 88 : 58,
+      b: project.chart.legend ? (isCompactExport ? 64 : 88) : isCompactExport ? 44 : 58,
       pad: 4,
     },
     autosize: !forExport,

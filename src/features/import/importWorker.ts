@@ -1,14 +1,19 @@
 import Papa from 'papaparse';
-import readXlsxFile from 'read-excel-file/web-worker';
-import { MAX_CELL_CHARS, MAX_COLS, MAX_ROWS } from '../../domain/limits';
+import {
+  MAX_CELL_CHARS,
+  MAX_COLS,
+  MAX_ROWS,
+} from '../../domain/limits';
 import { padRaggedRows } from '../../domain/parsing';
 import type { Cell } from '../../domain/project';
+import { inspectAndReadXlsxSheet } from './xlsxSafe';
 
 export interface WorkerParseRequest {
   id: number;
   kind: 'csv' | 'xlsx';
   text?: string;
   buffer?: ArrayBuffer;
+  sheetIndex?: number;
 }
 
 export interface ParsedSheetPayload {
@@ -21,6 +26,8 @@ export type WorkerParseResponse =
       id: number;
       ok: true;
       delimiter: string;
+      sheetNames: string[];
+      sheetIndex: number;
       sheets: ParsedSheetPayload[];
     }
   | {
@@ -29,29 +36,24 @@ export type WorkerParseResponse =
       message: string;
     };
 
-function normalizeRawValue(val: unknown): Cell {
-  if (val === null || val === undefined) return null;
-  if (val instanceof Date) {
-    if (Number.isNaN(val.getTime())) return 'Invalid Date';
-    return val.toISOString().slice(0, 10);
+export function findStructuralCsvError(errors: Papa.ParseError[]): Papa.ParseError | null {
+  for (const err of errors) {
+    if (
+      err.type === 'Quotes' ||
+      err.code === 'MissingQuotes' ||
+      err.code === 'InvalidQuotes'
+    ) {
+      return err;
+    }
   }
-  if (typeof val === 'boolean') {
-    return val ? 'TRUE' : 'FALSE';
-  }
-  if (typeof val === 'number') {
-    if (!Number.isFinite(val)) return String(val);
-    return Object.is(val, -0) ? 0 : val;
-  }
-  const str = String(val);
-  if (str.length > MAX_CELL_CHARS) {
-    throw new Error(`Cell exceeds maximum length of ${MAX_CELL_CHARS} characters.`);
-  }
-  return str;
+  return null;
 }
 
-function normalizeMatrix(rawRows: unknown[][]): Cell[][] {
+function normalizeMatrix(rawRows: string[][]): Cell[][] {
   if (rawRows.length > MAX_ROWS) {
-    throw new Error(`Sheet has ${rawRows.length.toLocaleString()} rows, exceeding the ${MAX_ROWS.toLocaleString()}-row limit.`);
+    throw new Error(
+      `Sheet has ${rawRows.length.toLocaleString()} rows, exceeding the ${MAX_ROWS.toLocaleString()}-row limit.`,
+    );
   }
   const out: Cell[][] = [];
   for (let r = 0; r < rawRows.length; r++) {
@@ -59,7 +61,13 @@ function normalizeMatrix(rawRows: unknown[][]): Cell[][] {
     if (row.length > MAX_COLS) {
       throw new Error(`Row ${r + 1} has ${row.length} columns, exceeding the ${MAX_COLS}-column limit.`);
     }
-    out.push(row.map(normalizeRawValue));
+    const normRow: Cell[] = row.map((cell) => {
+      if (cell.length > MAX_CELL_CHARS) {
+        throw new Error(`Cell exceeds maximum length of ${MAX_CELL_CHARS} characters.`);
+      }
+      return cell === '' ? null : cell;
+    });
+    out.push(normRow);
   }
   return padRaggedRows(out, 1);
 }
@@ -74,10 +82,19 @@ self.onmessage = async (event: MessageEvent<WorkerParseRequest>) => {
         skipEmptyLines: false,
         delimitersToGuess: [',', ';', '\t', '|'],
       });
+      const quoteErr = findStructuralCsvError(parsed.errors);
+      if (quoteErr) {
+        const rowHint = typeof quoteErr.row === 'number' ? ` near row ${quoteErr.row + 1}` : '';
+        self.postMessage({
+          id: req.id,
+          ok: false,
+          message: `Malformed CSV quotes${rowHint}: ${quoteErr.message}`,
+        } satisfies WorkerParseResponse);
+        return;
+      }
       if (parsed.errors.length > 0 && parsed.data.length === 0) {
         const firstErr = parsed.errors[0]?.message ?? 'Malformed CSV input.';
-        const resp: WorkerParseResponse = { id: req.id, ok: false, message: firstErr };
-        self.postMessage(resp);
+        self.postMessage({ id: req.id, ok: false, message: firstErr } satisfies WorkerParseResponse);
         return;
       }
       const trimmedTrailing = [...parsed.data];
@@ -88,13 +105,14 @@ self.onmessage = async (event: MessageEvent<WorkerParseRequest>) => {
         trimmedTrailing.pop();
       }
       const rows = normalizeMatrix(trimmedTrailing);
-      const resp: WorkerParseResponse = {
+      self.postMessage({
         id: req.id,
         ok: true,
         delimiter: parsed.meta.delimiter || ',',
+        sheetNames: ['CSV'],
+        sheetIndex: 0,
         sheets: [{ name: 'CSV', rows }],
-      };
-      self.postMessage(resp);
+      } satisfies WorkerParseResponse);
       return;
     }
 
@@ -103,20 +121,14 @@ self.onmessage = async (event: MessageEvent<WorkerParseRequest>) => {
         self.postMessage({ id: req.id, ok: false, message: 'Missing XLSX buffer.' } satisfies WorkerParseResponse);
         return;
       }
-      const sheets = await readXlsxFile(req.buffer);
-      if (!sheets || sheets.length === 0) {
-        self.postMessage({ id: req.id, ok: false, message: 'Workbook contains no readable sheets.' } satisfies WorkerParseResponse);
-        return;
-      }
-      const payload: ParsedSheetPayload[] = sheets.map((s) => ({
-        name: s.sheet || 'Sheet',
-        rows: normalizeMatrix(s.data),
-      }));
+      const res = await inspectAndReadXlsxSheet(req.buffer, req.sheetIndex ?? 0);
       self.postMessage({
         id: req.id,
         ok: true,
         delimiter: '',
-        sheets: payload,
+        sheetNames: res.sheetNames,
+        sheetIndex: res.sheetIndex,
+        sheets: [{ name: res.sheetName, rows: res.rows }],
       } satisfies WorkerParseResponse);
     }
   } catch (err) {

@@ -1,6 +1,7 @@
 import { useId, useMemo, useRef } from 'react';
 import { AlertTriangle, Download, Maximize2, ZoomIn, ZoomOut } from 'lucide-react';
 import { usePlotLabStore } from '../../app/store';
+import { APP_NAME } from '../../config/brand';
 import { formatFitEquation, formatSignificant } from '../../domain/numerics';
 import { buildPlotlyFigure } from './plotlyAdapter';
 import { PlotlyChart, type PlotlyChartHandle } from './PlotlyChart';
@@ -85,7 +86,7 @@ export function ChartFigure() {
           <button
             type="button"
             onClick={() => chartRef.current?.zoomBy(0.75)}
-            className="inline-flex min-h-[36px] min-w-[36px] items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--accent)]"
+            className="inline-flex min-h-[44px] min-w-[44px] lg:min-h-[36px] lg:min-w-[36px] items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--accent)]"
           >
             <ZoomIn className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Zoom in</span>
@@ -93,7 +94,7 @@ export function ChartFigure() {
           <button
             type="button"
             onClick={() => chartRef.current?.zoomBy(1.33)}
-            className="inline-flex min-h-[36px] min-w-[36px] items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--accent)]"
+            className="inline-flex min-h-[44px] min-w-[44px] lg:min-h-[36px] lg:min-w-[36px] items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--accent)]"
           >
             <ZoomOut className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Zoom out</span>
@@ -101,7 +102,7 @@ export function ChartFigure() {
           <button
             type="button"
             onClick={resetChartRanges}
-            className="inline-flex min-h-[36px] min-w-[36px] items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--accent)]"
+            className="inline-flex min-h-[44px] min-w-[44px] lg:min-h-[36px] lg:min-w-[36px] items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--accent)]"
           >
             <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Auto range</span>
@@ -109,7 +110,7 @@ export function ChartFigure() {
           <button
             type="button"
             onClick={() => setModal('export')}
-            className="inline-flex min-h-[36px] min-w-[36px] items-center gap-1.5 rounded-md bg-[var(--accent)] px-2.5 py-1.5 text-xs font-semibold text-[var(--accent-fg)]"
+            className="inline-flex min-h-[44px] min-w-[44px] lg:min-h-[36px] lg:min-w-[36px] items-center gap-1.5 rounded-md bg-[var(--accent)] px-2.5 py-1.5 text-xs font-semibold text-[var(--accent-fg)]"
           >
             <Download className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Export</span>
@@ -125,7 +126,7 @@ export function ChartFigure() {
           <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span>
             Plotted points ({derived.pointLimit.totalUsedPoints.toLocaleString()}) exceed the{' '}
-            {derived.pointLimit.limit.toLocaleString()}-point limit. PlotLab never silently downsamples; hide a series or subset the dataset.
+            {derived.pointLimit.limit.toLocaleString()}-point limit. {APP_NAME} never silently downsamples; hide a series or subset the dataset.
           </span>
         </div>
       )}
@@ -152,17 +153,32 @@ export function ChartFigure() {
         <figcaption id={summaryId} className="sr-only">
           {accessibleSummary}
         </figcaption>
-        <PlotlyChart
-          ref={chartRef}
-          data={fig.data}
-          layout={fig.layout}
-          config={fig.config}
-          xScale={project.chart.x.scale}
-          yScale={project.chart.y.scale}
-          onRangeChange={updateChartRangesFromInteraction}
-          testId="main-plotly-chart"
-          className="h-full w-full"
-        />
+        {derived.pointLimit.exceedsLimit ? (
+          <div
+            data-testid="chart-point-limit-blocked"
+            className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center text-sm text-[var(--text-muted)]"
+          >
+            <AlertTriangle className="h-6 w-6 text-[var(--status-error)]" aria-hidden="true" />
+            <p className="font-semibold text-[var(--text-primary)]">
+              Chart &amp; regression paused above {derived.pointLimit.limit.toLocaleString()} plotted points
+            </p>
+            <p className="max-w-md text-xs">
+              Active series contain {derived.pointLimit.totalUsedPoints.toLocaleString()} valid points. Hide a series or subset your data before rendering or exporting figures.
+            </p>
+          </div>
+        ) : (
+          <PlotlyChart
+            ref={chartRef}
+            data={fig.data}
+            layout={fig.layout}
+            config={fig.config}
+            xScale={project.chart.x.scale}
+            yScale={project.chart.y.scale}
+            onRangeChange={updateChartRangesFromInteraction}
+            testId="main-plotly-chart"
+            className="h-full w-full"
+          />
+        )}
       </figure>
     </section>
   );

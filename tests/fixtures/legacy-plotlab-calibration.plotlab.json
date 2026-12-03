@@ -1,0 +1,93 @@
+{
+  "schemaVersion": 1,
+  "app": "plotlab",
+  "appVersion": "1.1.0",
+  "id": "legacy-cal-proj",
+  "name": "Legacy Calibration Run",
+  "createdAt": "2026-12-01T10:00:00.000Z",
+  "updatedAt": "2026-12-02T12:30:00.000Z",
+  "settings": {
+    "significantDigits": 6
+  },
+  "tables": [
+    {
+      "id": "tbl-legacy-cal",
+      "name": "SAMPLE_DATA.csv",
+      "headers": [
+        "Reference mass (g)",
+        "Sensor output (mV)",
+        "Output uncertainty (mV)"
+      ],
+      "rows": [
+        ["0", "1", "0.1"],
+        ["0.123456789012345", "1.24691357802469", "0.05"],
+        ["1", "3", "0.1"],
+        ["2", "5", "0.15"],
+        ["3", "7", "0.1"],
+        ["4", "9", "0.2"]
+      ],
+      "source": {
+        "kind": "sample",
+        "fileName": "SAMPLE_DATA.csv",
+        "sheetName": null,
+        "headerRowIndex": 0,
+        "decimalSeparator": ".",
+        "encoding": "utf-8"
+      }
+    }
+  ],
+  "series": [
+    {
+      "id": "ser-legacy-cal",
+      "name": "Load-cell response",
+      "tableId": "tbl-legacy-cal",
+      "xColumn": 0,
+      "yColumn": 1,
+      "errorBars": {
+        "mode": "symmetric",
+        "column": 2
+      },
+      "visible": true,
+      "style": {
+        "color": "#1D4ED8",
+        "marker": "circle",
+        "markerSize": 8,
+        "showMarkers": true,
+        "showLine": false,
+        "lineWidth": 2
+      },
+      "fit": {
+        "kind": "linear",
+        "visible": true,
+        "showEquationOnChart": true
+      }
+    }
+  ],
+  "chart": {
+    "title": "Legacy Load-Cell Calibration",
+    "x": {
+      "label": "Reference mass",
+      "unit": "g",
+      "scale": "linear",
+      "min": null,
+      "max": null
+    },
+    "y": {
+      "label": "Sensor output",
+      "unit": "mV",
+      "scale": "linear",
+      "min": null,
+      "max": null
+    },
+    "theme": "lab-paper",
+    "legend": true,
+    "grid": true
+  },
+  "export": {
+    "preset": "report",
+    "width": 900,
+    "height": 600,
+    "scale": 2,
+    "transparent": false
+  }
+}
