@@ -37,4 +37,26 @@ if (existsSync(resolve(process.cwd(), 'dist', '404.html'))) {
   process.exit(1);
 }
 
+const distLicensePath = resolve(process.cwd(), 'dist', 'LICENSE.txt');
+if (!existsSync(distLicensePath)) {
+  console.error('\n[verify] Missing dist/LICENSE.txt after build.');
+  process.exit(1);
+}
+const distLicenseText = readFileSync(distLicensePath, 'utf8');
+if (!distLicenseText.includes('MIT License')) {
+  console.error('\n[verify] dist/LICENSE.txt does not contain MIT License text.');
+  process.exit(1);
+}
+
+const distNoticesPath = resolve(process.cwd(), 'dist', 'THIRD_PARTY_NOTICES.txt');
+if (!existsSync(distNoticesPath)) {
+  console.error('\n[verify] Missing dist/THIRD_PARTY_NOTICES.txt after build.');
+  process.exit(1);
+}
+const distNoticesText = readFileSync(distNoticesPath, 'utf8');
+if (!distNoticesText.includes('Plotly Technologies Inc.')) {
+  console.error('\n[verify] dist/THIRD_PARTY_NOTICES.txt is missing Plotly attribution.');
+  process.exit(1);
+}
+
 console.log('\n=== All verify steps passed ===');
