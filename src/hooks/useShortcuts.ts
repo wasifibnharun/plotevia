@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { usePlotLabStore } from '../app/store';
+import { PROJECT_FILE_EXTENSION } from '../config/brand';
 import { sanitizeExportFilename } from '../domain/csv';
 import { serializeProject } from '../domain/project';
 
@@ -31,12 +32,12 @@ export function useShortcuts() {
           const url = URL.createObjectURL(blob);
           const a = document.createElement('a');
           a.href = url;
-          a.download = `${sanitizeExportFilename(project.name)}.plotlab.json`;
+          a.download = `${sanitizeExportFilename(project.name)}${PROJECT_FILE_EXTENSION}`;
           document.body.appendChild(a);
           a.click();
           a.remove();
           window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-          showToast('success', 'Saved .plotlab.json project file.');
+          showToast('success', `Saved ${PROJECT_FILE_EXTENSION} project file.`);
         } catch (err) {
           showToast('error', err instanceof Error ? err.message : 'Save failed.');
         }

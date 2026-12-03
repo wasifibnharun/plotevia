@@ -144,7 +144,7 @@ const tableRows = measurements
   )
   .join('\n');
 
-const perfMd = `# PlotLab Performance Report
+const perfMd = `# Plotevia Performance Report
 
 Measured on: ${new Date().toISOString()}
 Build command: \`npm run build\` (Vite 8 production bundle)

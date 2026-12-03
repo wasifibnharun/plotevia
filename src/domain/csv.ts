@@ -6,6 +6,7 @@ import {
   formatSignificant,
   type FitResult,
 } from './numerics';
+import { APP_NAME } from '../config/brand';
 import { formatExclusionReason } from './parsing';
 import type { PlotLabProject } from './project';
 import type { SeriesValidationResult } from './validation';
@@ -298,7 +299,7 @@ export function buildAnalysisSummaryJson(
 
 export function formatAnalysisSummaryTxt(summary: AnalysisSummaryJson): string {
   const lines: string[] = [
-    `PlotLab Analysis Summary (v${summary.appVersion})`,
+    `${APP_NAME} Analysis Summary (v${summary.appVersion})`,
     `Project: ${summary.projectName}`,
     `Generated: ${summary.generatedAt}`,
     `Axes: X="${summary.axes.xLabel}${summary.axes.xUnit ? ` (${summary.axes.xUnit})` : ''}", Y="${summary.axes.yLabel}${summary.axes.yUnit ? ` (${summary.axes.yUnit})` : ''}"`,
@@ -355,7 +356,7 @@ export function sanitizeExportFilename(projectName: string, now = new Date()): s
     .replace(/[^a-z0-9._-]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 64);
-  const base = clean || 'plotlab-chart';
+  const base = clean || 'plotevia-chart';
   const pad = (n: number) => String(n).padStart(2, '0');
   const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`;
   return `${base}-${stamp}`;

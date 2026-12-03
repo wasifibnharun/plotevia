@@ -1,6 +1,7 @@
 import { useId, useMemo, useRef } from 'react';
 import { AlertTriangle, Download, Maximize2, ZoomIn, ZoomOut } from 'lucide-react';
 import { usePlotLabStore } from '../../app/store';
+import { APP_NAME } from '../../config/brand';
 import { formatFitEquation, formatSignificant } from '../../domain/numerics';
 import { buildPlotlyFigure } from './plotlyAdapter';
 import { PlotlyChart, type PlotlyChartHandle } from './PlotlyChart';
@@ -125,7 +126,7 @@ export function ChartFigure() {
           <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
           <span>
             Plotted points ({derived.pointLimit.totalUsedPoints.toLocaleString()}) exceed the{' '}
-            {derived.pointLimit.limit.toLocaleString()}-point limit. PlotLab never silently downsamples; hide a series or subset the dataset.
+            {derived.pointLimit.limit.toLocaleString()}-point limit. {APP_NAME} never silently downsamples; hide a series or subset the dataset.
           </span>
         </div>
       )}

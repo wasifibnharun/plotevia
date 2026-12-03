@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { APP_IDENTIFIER, APP_VERSION, SCHEMA_VERSION } from '../config/brand';
+import { APP_IDENTIFIER, APP_NAME, APP_VERSION, SCHEMA_VERSION } from '../config/brand';
 import {
   MAX_CELL_CHARS,
   MAX_COLS,
@@ -383,7 +383,7 @@ export function parseProjectJson(rawText: string, byteLength?: number): ParsePro
     return {
       ok: false,
       code: 'invalid-json',
-      message: 'This file is not valid JSON and cannot be opened as a PlotLab project.',
+      message: `This file is not valid JSON and cannot be opened as a ${APP_NAME} project.`,
     };
   }
 
@@ -393,7 +393,7 @@ export function parseProjectJson(rawText: string, byteLength?: number): ParsePro
       return {
         ok: false,
         code: 'newer-version',
-        message: `Created by a newer PlotLab (schemaVersion ${version}; this version supports schemaVersion ${SCHEMA_VERSION}).`,
+        message: `Created by a newer ${APP_NAME} (schemaVersion ${version}; this version supports schemaVersion ${SCHEMA_VERSION}).`,
       };
     }
   }
@@ -406,7 +406,7 @@ export function parseProjectJson(rawText: string, byteLength?: number): ParsePro
     return {
       ok: false,
       code: 'invalid-schema',
-      message: `Invalid PlotLab project at "${path}": ${firstIssue?.message ?? 'schema check failed'}.`,
+      message: `Invalid ${APP_NAME} project at "${path}": ${firstIssue?.message ?? 'schema check failed'}.`,
     };
   }
 

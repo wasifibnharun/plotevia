@@ -68,7 +68,7 @@ test.describe('Journey D: Responsive Mobile/Tablet/Desktop, Info Pages & Offline
     await page.keyboard.press('Escape');
 
     await page.getByRole('button', { name: 'About', exact: true }).click();
-    await expect(page.getByRole('dialog')).toContainText('PlotLab');
+    await expect(page.getByRole('dialog')).toContainText('Plotevia');
     await page.keyboard.press('Escape');
 
     await page.getByRole('button', { name: 'Help', exact: true }).click();

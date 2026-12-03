@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { AlertTriangle, Download, RotateCcw } from 'lucide-react';
+import { PROJECT_FILE_EXTENSION } from '../config/brand';
 import { serializeProject, type PlotLabProject } from '../domain/project';
 
 interface ErrorBoundaryProps {
@@ -39,7 +40,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `plotlab-recovery-${Date.now()}.plotlab.json`;
+      a.download = `plotevia-recovery-${Date.now()}${PROJECT_FILE_EXTENSION}`;
       a.click();
       URL.revokeObjectURL(url);
     } catch {

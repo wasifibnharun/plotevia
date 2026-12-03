@@ -37,7 +37,7 @@ describe('Project Schema Roundtrip & Rejection Tests', () => {
     expect(futureRes.ok).toBe(false);
     if (!futureRes.ok) {
       expect(futureRes.code).toBe('newer-version');
-      expect(futureRes.message).toContain('newer PlotLab');
+      expect(futureRes.message).toContain('newer Plotevia');
     }
 
     const oversized = parseProjectJson('{}', 26 * 1024 * 1024);

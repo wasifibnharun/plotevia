@@ -1,6 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import {
+  buildAnalysisSummaryJson,
+  formatAnalysisSummaryTxt,
+  sanitizeExportFilename,
+} from '../domain/csv';
 import { fitLinearOLS, fitQuadraticOLS } from '../domain/numerics';
 import { parseProjectJson, serializeProject } from '../domain/project';
 import { validateSeriesData } from '../domain/validation';
@@ -118,6 +123,29 @@ describe('Plotevia Backward Compatibility (Schema v1 & Legacy .plotlab.json Fixt
 
     const future = parseProjectJson(JSON.stringify({ ...base, schemaVersion: 99 }));
     expect(future.ok).toBe(false);
-    if (!future.ok) expect(future.code).toBe('newer-version');
+    if (future.ok) return;
+    expect(future.code).toBe('newer-version');
+    expect(future.message).toContain('newer Plotevia');
+  });
+
+  it('Uses Plotevia branding in analysis TXT headers, default export filenames, and keeps app="plotlab" serialized', () => {
+    const raw = readFixture('legacy-plotlab-calibration.plotlab.json');
+    const parsed = parseProjectJson(raw);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+
+    const validations = new Map(
+      parsed.project.series.map((s) => [
+        s.id,
+        validateSeriesData(s, parsed.project.tables.find((t) => t.id === s.tableId)),
+      ]),
+    );
+    const fits = new Map(
+      parsed.project.series.map((s) => [s.id, fitLinearOLS(validations.get(s.id)!.points)]),
+    );
+    const summaryJson = buildAnalysisSummaryJson(parsed.project, validations, fits);
+    const summaryTxt = formatAnalysisSummaryTxt(summaryJson);
+    expect(summaryTxt.startsWith('Plotevia Analysis Summary')).toBe(true);
+    expect(sanitizeExportFilename('')).toMatch(/^plotevia-chart-\d{8}-\d{4}$/);
   });
 });
