@@ -1,0 +1,619 @@
+import { create } from 'zustand';
+import {
+  createBlankProject,
+  EXAMPLE_REGISTRY,
+  LAB_PAPER_PALETTE,
+  MODERN_DARK_PALETTE,
+  PRESENTATION_PALETTE,
+  SERIES_MARKERS,
+  type ExampleId,
+} from '../domain/examples';
+import { MAX_SERIES, MAX_UNDO_STEPS } from '../domain/limits';
+import { computeSeriesFit, type FitResult } from '../domain/numerics';
+import type { ChartTheme, DataTable, PlotLabProject, SeriesConfig } from '../domain/project';
+import {
+  checkProjectPointLimit,
+  validateSeriesData,
+  type ProjectPointLimitStatus,
+  type SeriesValidationResult,
+} from '../domain/validation';
+import {
+  clearStoredWorkspaces,
+  deleteCurrentWorkspaceOnly,
+  hasPreviousWorkspace,
+  loadWorkspaceKey,
+  requestPersistentStorage,
+  saveWorkspaceKey,
+} from '../features/projects/storage';
+
+export type UiTheme = 'dark' | 'light';
+export type PanelTab = 'plot' | 'data' | 'series' | 'fit' | 'style';
+export type ModalKind =
+  | null
+  | 'import'
+  | 'export'
+  | 'about'
+  | 'privacy'
+  | 'help'
+  | 'license'
+  | 'clear-data'
+  | 'snapshot-warning';
+
+export interface DerivedAnalysis {
+  validations: Map<string, SeriesValidationResult>;
+  fits: Map<string, FitResult>;
+  pointLimit: ProjectPointLimitStatus;
+}
+
+export function computeDerived(project: PlotLabProject): DerivedAnalysis {
+  const tableMap = new Map(project.tables.map((t) => [t.id, t]));
+  const validations = new Map<string, SeriesValidationResult>();
+  const fits = new Map<string, FitResult>();
+
+  for (const s of project.series) {
+    const val = validateSeriesData(s, tableMap.get(s.tableId));
+    validations.set(s.id, val);
+    fits.set(s.id, computeSeriesFit(val.points, s.fit.kind));
+  }
+
+  const pointLimit = checkProjectPointLimit(project, validations);
+  return { validations, fits, pointLimit };
+}
+
+function getInitialUiTheme(): UiTheme {
+  try {
+    const saved = localStorage.getItem('plotlab-ui-theme');
+    if (saved === 'light' || saved === 'dark') return saved;
+  } catch {
+    // Ignore storage access errors
+  }
+  return 'dark';
+}
+
+export function applyUiThemeClass(theme: UiTheme) {
+  if (typeof document === 'undefined') return;
+  const root = document.documentElement;
+  if (theme === 'dark') {
+    root.classList.add('dark');
+  } else {
+    root.classList.remove('dark');
+  }
+}
+
+export interface PendingReplacement {
+  label: string;
+  buildNext: () => PlotLabProject;
+}
+
+export interface ToastNotice {
+  id: number;
+  kind: 'info' | 'success' | 'warning' | 'error';
+  message: string;
+}
+
+export interface PlotLabStoreState {
+  project: PlotLabProject;
+  derived: DerivedAnalysis;
+  past: PlotLabProject[];
+  future: PlotLabProject[];
+  hasUserModified: boolean;
+
+  uiTheme: UiTheme;
+  activeTab: PanelTab;
+  activeSeriesId: string;
+  activeTableId: string;
+  drawerOpen: boolean;
+  modal: ModalKind;
+
+  autosaveStatus: 'idle' | 'saving' | 'saved' | 'error' | 'paused';
+  autosaveError: string | null;
+  lastSavedAt: string | null;
+  multiTabWarning: string | null;
+  restoredNotice: { savedAt: string } | null;
+  corruptAutosave: { rawText: string; savedAt: string | null; message: string } | null;
+  previousAvailable: boolean;
+  pendingReplacement: PendingReplacement | null;
+  toast: ToastNotice | null;
+
+  initializeApp: () => Promise<void>;
+  setUiTheme: (theme: UiTheme) => void;
+  toggleUiTheme: () => void;
+  setActiveTab: (tab: PanelTab) => void;
+  setActiveSeriesId: (id: string) => void;
+  setActiveTableId: (id: string) => void;
+  setDrawerOpen: (open: boolean) => void;
+  setModal: (modal: ModalKind) => void;
+  showToast: (kind: ToastNotice['kind'], message: string) => void;
+  dismissToast: () => void;
+  dismissRestoredNotice: () => void;
+
+  commitProjectChange: (updater: (prev: PlotLabProject) => PlotLabProject) => void;
+  undo: () => void;
+  redo: () => void;
+
+  replaceWorkspaceSafely: (label: string, buildNext: () => PlotLabProject, forceEvenIfSnapshotFails?: boolean) => Promise<void>;
+  cancelPendingReplacement: () => void;
+  confirmPendingReplacement: () => Promise<void>;
+  restorePreviousWorkspace: () => Promise<void>;
+  loadExample: (id: ExampleId) => Promise<void>;
+  startBlank: () => Promise<void>;
+  openParsedProject: (proj: PlotLabProject) => Promise<void>;
+  clearAllAutosaveData: () => Promise<void>;
+  recoverFromCorruptAutosave: (action: 'try-previous' | 'start-fresh') => Promise<void>;
+
+  updateChartRangesFromInteraction: (xRange: [number, number] | null, yRange: [number, number] | null) => void;
+  resetChartRanges: () => void;
+  applyChartThemePalette: (theme: ChartTheme) => void;
+  addSeriesFromTable: (tableId: string) => void;
+  removeSeries: (seriesId: string) => void;
+  addImportedTableAndSeries: (table: DataTable, series: SeriesConfig) => void;
+  flushAutosaveNow: () => Promise<void>;
+}
+
+let autosaveTimer: number | null = null;
+let toastCounter = 0;
+
+function scheduleAutosave(get: () => PlotLabStoreState, set: (partial: Partial<PlotLabStoreState>) => void) {
+  if (autosaveTimer !== null && typeof window !== 'undefined') {
+    window.clearTimeout(autosaveTimer);
+  }
+  if (typeof window === 'undefined') return;
+  autosaveTimer = window.setTimeout(() => {
+    void get().flushAutosaveNow();
+  }, 1000);
+  if (get().autosaveStatus !== 'paused') {
+    set({ autosaveStatus: 'saving' });
+  }
+}
+
+const initialProject = EXAMPLE_REGISTRY.calibration.buildProject();
+const initialUiTheme = getInitialUiTheme();
+applyUiThemeClass(initialUiTheme);
+
+export const usePlotLabStore = create<PlotLabStoreState>((set, get) => ({
+  project: initialProject,
+  derived: computeDerived(initialProject),
+  past: [],
+  future: [],
+  hasUserModified: false,
+
+  uiTheme: initialUiTheme,
+  activeTab: 'fit',
+  activeSeriesId: initialProject.series[0]?.id ?? '',
+  activeTableId: initialProject.tables[0]?.id ?? '',
+  drawerOpen: true,
+  modal: null,
+
+  autosaveStatus: 'idle',
+  autosaveError: null,
+  lastSavedAt: null,
+  multiTabWarning: null,
+  restoredNotice: null,
+  corruptAutosave: null,
+  previousAvailable: false,
+  pendingReplacement: null,
+  toast: null,
+
+  initializeApp: async () => {
+    // S8 persistent storage request (best-effort)
+    void requestPersistentStorage();
+
+    // S3 single-writer Web Lock + BroadcastChannel fallback
+    if (typeof navigator !== 'undefined' && 'locks' in navigator && typeof navigator.locks.request === 'function') {
+      void navigator.locks.request(
+        'plotlab-autosave',
+        { ifAvailable: true },
+        (lock) =>
+          new Promise<void>((resolve) => {
+            if (!lock) {
+              set({
+                autosaveStatus: 'paused',
+                multiTabWarning: 'Open in another tab — autosave paused here to prevent conflicts.',
+              });
+              resolve();
+              return;
+            }
+            // Hold lock until tab unloads
+            window.addEventListener('pagehide', () => resolve(), { once: true });
+          }),
+      );
+    } else if (typeof BroadcastChannel !== 'undefined') {
+      const ch = new BroadcastChannel('plotlab-tabs');
+      ch.postMessage({ type: 'hello' });
+      ch.onmessage = (ev) => {
+        if (ev.data?.type === 'hello') {
+          set({
+            multiTabWarning: 'Another PlotLab tab is open; save .plotlab.json to avoid overwriting autosave.',
+          });
+        }
+      };
+    }
+
+    const prevExists = await hasPreviousWorkspace();
+    set({ previousAvailable: prevExists });
+
+    const loaded = await loadWorkspaceKey('current');
+    if (loaded.kind === 'ok') {
+      set({
+        project: loaded.project,
+        derived: computeDerived(loaded.project),
+        past: [],
+        future: [],
+        hasUserModified: false,
+        activeSeriesId: loaded.project.series[0]?.id ?? '',
+        activeTableId: loaded.project.tables[0]?.id ?? '',
+        restoredNotice: { savedAt: loaded.savedAt },
+        autosaveStatus: get().autosaveStatus === 'paused' ? 'paused' : 'saved',
+        lastSavedAt: loaded.savedAt,
+      });
+    } else if (loaded.kind === 'corrupt') {
+      set({
+        corruptAutosave: {
+          rawText: loaded.rawText,
+          savedAt: loaded.savedAt,
+          message: loaded.message,
+        },
+      });
+    } else if (loaded.kind === 'unavailable') {
+      set({
+        autosaveStatus: 'error',
+        autosaveError: loaded.message,
+      });
+    }
+  },
+
+  setUiTheme: (theme) => {
+    applyUiThemeClass(theme);
+    try {
+      localStorage.setItem('plotlab-ui-theme', theme);
+    } catch {
+      // Ignore
+    }
+    set({ uiTheme: theme });
+  },
+
+  toggleUiTheme: () => {
+    const next: UiTheme = get().uiTheme === 'dark' ? 'light' : 'dark';
+    get().setUiTheme(next);
+  },
+
+  setActiveTab: (tab) => set({ activeTab: tab }),
+  setActiveSeriesId: (id) => set({ activeSeriesId: id }),
+  setActiveTableId: (id) => set({ activeTableId: id }),
+  setDrawerOpen: (open) => set({ drawerOpen: open }),
+  setModal: (modal) => set({ modal }),
+
+  showToast: (kind, message) => {
+    toastCounter += 1;
+    set({ toast: { id: toastCounter, kind, message } });
+  },
+  dismissToast: () => set({ toast: null }),
+  dismissRestoredNotice: () => set({ restoredNotice: null }),
+
+  commitProjectChange: (updater) => {
+    const state = get();
+    const prev = state.project;
+    const rawNext = updater(prev);
+    const next: PlotLabProject = {
+      ...rawNext,
+      updatedAt: new Date().toISOString(),
+    };
+    const nextPast = [...state.past, prev];
+    if (nextPast.length > MAX_UNDO_STEPS) {
+      nextPast.shift();
+    }
+
+    const activeSeriesExists = next.series.some((s) => s.id === state.activeSeriesId);
+    const activeTableExists = next.tables.some((t) => t.id === state.activeTableId);
+
+    set({
+      project: next,
+      derived: computeDerived(next),
+      past: nextPast,
+      future: [],
+      hasUserModified: true,
+      activeSeriesId: activeSeriesExists ? state.activeSeriesId : (next.series[0]?.id ?? ''),
+      activeTableId: activeTableExists ? state.activeTableId : (next.tables[0]?.id ?? ''),
+    });
+
+    scheduleAutosave(get, set);
+  },
+
+  undo: () => {
+    const state = get();
+    if (state.past.length === 0) return;
+    const previous = state.past[state.past.length - 1]!;
+    const nextPast = state.past.slice(0, -1);
+    const nextFuture = [state.project, ...state.future].slice(0, MAX_UNDO_STEPS);
+    set({
+      project: previous,
+      derived: computeDerived(previous),
+      past: nextPast,
+      future: nextFuture,
+      hasUserModified: true,
+      activeSeriesId: previous.series.some((s) => s.id === state.activeSeriesId)
+        ? state.activeSeriesId
+        : (previous.series[0]?.id ?? ''),
+      activeTableId: previous.tables.some((t) => t.id === state.activeTableId)
+        ? state.activeTableId
+        : (previous.tables[0]?.id ?? ''),
+    });
+    scheduleAutosave(get, set);
+  },
+
+  redo: () => {
+    const state = get();
+    if (state.future.length === 0) return;
+    const next = state.future[0]!;
+    const nextFuture = state.future.slice(1);
+    const nextPast = [...state.past, state.project].slice(-MAX_UNDO_STEPS);
+    set({
+      project: next,
+      derived: computeDerived(next),
+      past: nextPast,
+      future: nextFuture,
+      hasUserModified: true,
+      activeSeriesId: next.series.some((s) => s.id === state.activeSeriesId)
+        ? state.activeSeriesId
+        : (next.series[0]?.id ?? ''),
+      activeTableId: next.tables.some((t) => t.id === state.activeTableId)
+        ? state.activeTableId
+        : (next.tables[0]?.id ?? ''),
+    });
+    scheduleAutosave(get, set);
+  },
+
+  replaceWorkspaceSafely: async (label, buildNext, forceEvenIfSnapshotFails = false) => {
+    const state = get();
+    // Always snapshot latest in-memory project to `previous` BEFORE replacing
+    const snap = await saveWorkspaceKey('previous', state.project);
+    if (!snap.ok && !forceEvenIfSnapshotFails && state.hasUserModified) {
+      set({
+        pendingReplacement: { label, buildNext },
+        modal: 'snapshot-warning',
+        autosaveStatus: 'error',
+        autosaveError: snap.reason,
+      });
+      return;
+    }
+    if (snap.ok) {
+      set({ previousAvailable: true });
+    }
+
+    const nextProj = buildNext();
+    state.commitProjectChange(() => nextProj);
+    set({
+      restoredNotice: null,
+      pendingReplacement: null,
+      modal: null,
+    });
+    await get().flushAutosaveNow();
+    get().showToast('info', `${label}. You can restore your previous workspace or press Undo.`);
+  },
+
+  cancelPendingReplacement: () => set({ pendingReplacement: null, modal: null }),
+
+  confirmPendingReplacement: async () => {
+    const pending = get().pendingReplacement;
+    if (!pending) return;
+    await get().replaceWorkspaceSafely(pending.label, pending.buildNext, true);
+  },
+
+  restorePreviousWorkspace: async () => {
+    const res = await loadWorkspaceKey('previous');
+    if (res.kind !== 'ok') {
+      get().showToast('error', 'No valid previous workspace snapshot is stored.');
+      set({ previousAvailable: false });
+      return;
+    }
+    const currentInMem = get().project;
+    await saveWorkspaceKey('previous', currentInMem);
+    get().commitProjectChange(() => res.project);
+    await get().flushAutosaveNow();
+    get().showToast('success', 'Restored previous workspace.');
+  },
+
+  loadExample: async (id) => {
+    const ex = EXAMPLE_REGISTRY[id];
+    await get().replaceWorkspaceSafely(`Loaded example "${ex.title}"`, () => ex.buildProject());
+  },
+
+  startBlank: async () => {
+    await get().replaceWorkspaceSafely('Started blank workspace', () => createBlankProject());
+  },
+
+  openParsedProject: async (proj) => {
+    await get().replaceWorkspaceSafely(`Opened "${proj.name}"`, () => proj);
+  },
+
+  clearAllAutosaveData: async () => {
+    const res = await clearStoredWorkspaces();
+    if (!res.ok) {
+      set({ autosaveStatus: 'error', autosaveError: res.reason });
+      get().showToast('error', `Could not clear browser storage: ${res.reason}`);
+      return;
+    }
+    const fresh = EXAMPLE_REGISTRY.calibration.buildProject();
+    set({
+      project: fresh,
+      derived: computeDerived(fresh),
+      past: [],
+      future: [],
+      hasUserModified: false,
+      previousAvailable: false,
+      restoredNotice: null,
+      lastSavedAt: null,
+      autosaveStatus: 'idle',
+      autosaveError: null,
+      modal: null,
+    });
+    get().showToast('info', 'Cleared local autosave storage and reset to starter example.');
+  },
+
+  recoverFromCorruptAutosave: async (action) => {
+    if (action === 'try-previous') {
+      const prev = await loadWorkspaceKey('previous');
+      if (prev.kind === 'ok') {
+        set({
+          project: prev.project,
+          derived: computeDerived(prev.project),
+          corruptAutosave: null,
+          activeSeriesId: prev.project.series[0]?.id ?? '',
+          activeTableId: prev.project.tables[0]?.id ?? '',
+        });
+        await get().flushAutosaveNow();
+        get().showToast('success', 'Recovered previous valid workspace.');
+        return;
+      }
+      get().showToast('error', 'Previous workspace snapshot is unavailable or invalid.');
+      return;
+    }
+
+    await deleteCurrentWorkspaceOnly();
+    const fresh = EXAMPLE_REGISTRY.calibration.buildProject();
+    set({
+      project: fresh,
+      derived: computeDerived(fresh),
+      corruptAutosave: null,
+      past: [],
+      future: [],
+      hasUserModified: false,
+    });
+    await get().flushAutosaveNow();
+    get().showToast('info', 'Started fresh workspace.');
+  },
+
+  updateChartRangesFromInteraction: (xRange, yRange) => {
+    const cur = get().project;
+    const xChanged =
+      (xRange === null && (cur.chart.x.min !== null || cur.chart.x.max !== null)) ||
+      (xRange !== null && (cur.chart.x.min !== xRange[0] || cur.chart.x.max !== xRange[1]));
+    const yChanged =
+      (yRange === null && (cur.chart.y.min !== null || cur.chart.y.max !== null)) ||
+      (yRange !== null && (cur.chart.y.min !== yRange[0] || cur.chart.y.max !== yRange[1]));
+    if (!xChanged && !yChanged) return;
+
+    get().commitProjectChange((prev) => ({
+      ...prev,
+      chart: {
+        ...prev.chart,
+        x: {
+          ...prev.chart.x,
+          min: xRange ? xRange[0] : null,
+          max: xRange ? xRange[1] : null,
+        },
+        y: {
+          ...prev.chart.y,
+          min: yRange ? yRange[0] : null,
+          max: yRange ? yRange[1] : null,
+        },
+      },
+    }));
+  },
+
+  resetChartRanges: () => {
+    get().commitProjectChange((prev) => ({
+      ...prev,
+      chart: {
+        ...prev.chart,
+        x: { ...prev.chart.x, min: null, max: null },
+        y: { ...prev.chart.y, min: null, max: null },
+      },
+    }));
+  },
+
+  applyChartThemePalette: (theme) => {
+    const palette =
+      theme === 'modern-dark'
+        ? MODERN_DARK_PALETTE
+        : theme === 'presentation'
+          ? PRESENTATION_PALETTE
+          : LAB_PAPER_PALETTE;
+    get().commitProjectChange((prev) => ({
+      ...prev,
+      chart: { ...prev.chart, theme },
+      series: prev.series.map((s, idx) => ({
+        ...s,
+        style: {
+          ...s.style,
+          color: palette[idx % palette.length]!,
+        },
+      })),
+    }));
+  },
+
+  addSeriesFromTable: (tableId) => {
+    const state = get();
+    if (state.project.series.length >= MAX_SERIES) {
+      state.showToast('warning', `Maximum of ${MAX_SERIES} series reached.`);
+      return;
+    }
+    const table = state.project.tables.find((t) => t.id === tableId) ?? state.project.tables[0];
+    if (!table) return;
+    const idx = state.project.series.length;
+    const palette =
+      state.project.chart.theme === 'modern-dark'
+        ? MODERN_DARK_PALETTE
+        : state.project.chart.theme === 'presentation'
+          ? PRESENTATION_PALETTE
+          : LAB_PAPER_PALETTE;
+
+    const newSeries: SeriesConfig = {
+      id: `ser-${Date.now()}-${idx + 1}`,
+      name: `Series ${idx + 1}`,
+      tableId: table.id,
+      xColumn: 0,
+      yColumn: Math.min(1, Math.max(0, table.headers.length - 1)),
+      errorBars: { mode: 'none' },
+      visible: true,
+      style: {
+        color: palette[idx % palette.length]!,
+        marker: SERIES_MARKERS[idx % SERIES_MARKERS.length]!,
+        markerSize: 8,
+        showMarkers: true,
+        showLine: false,
+        lineWidth: 2,
+      },
+      fit: { kind: 'none', visible: true, showEquationOnChart: false },
+    };
+    state.commitProjectChange((prev) => ({
+      ...prev,
+      series: [...prev.series, newSeries],
+    }));
+    set({ activeSeriesId: newSeries.id });
+  },
+
+  removeSeries: (seriesId) => {
+    get().commitProjectChange((prev) => ({
+      ...prev,
+      series: prev.series.filter((s) => s.id !== seriesId),
+    }));
+  },
+
+  addImportedTableAndSeries: (table, series) => {
+    get().commitProjectChange((prev) => ({
+      ...prev,
+      tables: [...prev.tables, table],
+      series: [...prev.series, series],
+    }));
+    set({ activeTableId: table.id, activeSeriesId: series.id });
+  },
+
+  flushAutosaveNow: async () => {
+    const state = get();
+    if (state.autosaveStatus === 'paused') return;
+    const res = await saveWorkspaceKey('current', state.project);
+    if (res.ok) {
+      set({
+        autosaveStatus: 'saved',
+        autosaveError: null,
+        lastSavedAt: res.savedAt,
+      });
+    } else {
+      set({
+        autosaveStatus: 'error',
+        autosaveError: res.reason,
+      });
+    }
+  },
+}));
