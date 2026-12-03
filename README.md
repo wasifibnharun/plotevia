@@ -72,8 +72,16 @@ npm run test:e2e   # Run Chromium Playwright E2E + axe accessibility + CSP/netwo
 
 To run Firefox or WebKit locally (once Playwright browsers are installed via `npx playwright install firefox webkit`):
 
+**Bash / macOS / Linux:**
+
 ```bash
 ALL_BROWSERS=1 npx playwright test
+```
+
+**Windows PowerShell:**
+
+```powershell
+$env:ALL_BROWSERS='1'; npx playwright test
 ```
 
 ---
@@ -91,4 +99,4 @@ Plotevia builds into a pure static bundle in `dist/` with strict CSP headers in 
 
 ## License & Credits
 
-Licensed under the [MIT License](LICENSE). Built with open-source packages including React, Vite, Tailwind CSS, Plotly.js (`plotly.js-basic-dist-min`), Papa Parse, `read-excel-file`, Zustand, Zod, `idb`, Lucide Icons, and TanStack Virtual.
+Licensed under the [MIT License](LICENSE). Built with open-source packages including React, Vite, Tailwind CSS, Plotly.js (`plotly.js-basic-dist-min`), Papa Parse, `read-excel-file`, Zustand, Zod, `idb`, Lucide Icons, and TanStack Virtual. Production builds distribute full license and attribution texts at `/LICENSE.txt` and `/THIRD_PARTY_NOTICES.txt`.
