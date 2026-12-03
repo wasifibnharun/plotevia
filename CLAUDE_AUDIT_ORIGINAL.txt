@@ -1,0 +1,630 @@
+Analyzed 00_START_HERE.md:L1-42
+Analyzed PRD.md:L1-120
+Analyzed DESIGN_SYSTEM.md:L1-64
+Analyzed ARCHITECTURE.md:L1-112
+Analyzed IMPLEMENTATION_PLAN.md:L1-83
+Analyzed QA_RELEASE_CHECKLIST.md:L1-59
+Ran list project files
+Ran read samples and master prompt
+Searched plotly.js partial bundles basic strict dist size v3 README
+Searched read-excel-file npm readSheetNames sheet option license MIT latest version
+Searched SheetJS xlsx npm 0.18.5 vulnerability CVE-2023-30533 CVE-2024-22363 no fix on npm
+Searched Cloudflare Pages single page application 404.html fallback _headers file
+Searched plotly.js toImage svg scattergl webgl traces rasterized image in svg export
+Ran compute golden values and contrast
+
+# PlotLab pre-implementation audit
+
+**How to read the tags:** **[V]** means I checked it during this review, either against vendor docs or npm, by computing it, or from known language or shell behavior. **[A]** means it's an assumption or something I recalled, and the agent must confirm it in Phase 0. I read all seven documents plus `GEMINI_MASTER_PROMPT.md` and the three sample CSVs.
+
+---
+
+## A. Executive verdict
+
+**READY WITH CHANGES.**
+
+The overall structure is sound and nothing needs your decision before work starts. But three gaps would make the agent ship wrong numbers or lose user data while still passing its own tests:
+
+- **Numerical policy is undefined.** The docs leave tolerances, the R² rule for constant Y and conditioning thresholds to the agent.
+- **No number-parsing rules.** Nothing defines how a cell becomes a number.
+- **Saving can overwrite work.** Opening or starting a project can silently replace the only autosave slot.
+
+Ten High issues (export, Plotly, accessibility, privacy, limits, schema, colours, scope, agent workflow, sample data) are each fixable with the replacement text in section D.
+
+---
+
+## B. Issue list
+
+### Blockers
+
+**1. Fit policy is undefined and partly wrong.**
+- **Where:** ARCHITECTURE › Numerics requirements; PRD §4.2 and §4.4; QA §A; DESIGN › Critical screens #8.
+- **Why it matters:**
+  - "Repeated X" is listed as a regression error, but repeated readings at the same X are valid data. The only real failures are "all X identical" and "too few distinct X".
+  - The R² rule for constant Y and its tolerance are explicitly left to the agent ("Define tolerance handling").
+  - QA A6 implies a 1e-10 tolerance on the intercept when X is around 1e9. An intercept that far from the data can't meet that in general, so the agent will either loosen tests at random or "fix" correct code.
+  - Converting quadratic coefficients back from the centred form is badly conditioned when X is far from zero. The curve must be drawn using the centred form.
+  - Squaring large values overflows (1e200² = ∞).
+  - Rounding, coefficient units and the meaning of "fit range" aren't defined.
+- **Fix:** D1 (new Numerics section and new QA §A, with golden values).
+
+**2. No number-parsing rules.**
+- **Where:** PRD §4.2 ("locale-safe… import rules documented"); QA §B.
+- **Why it matters:**
+  - In JavaScript, `Number('') === 0`, `Number(' ') === 0` and `parseFloat('12abc') === 12` [V]. Blank cells can silently become zeros, which is a P0 defect.
+  - Excel in many European locales writes semicolon-separated CSVs with a decimal comma.
+  - Units like "µm" or "°C" in Windows-1252 files get garbled.
+  - XLSX date cells and Unicode minus signs aren't handled.
+- **Fix:** D2.
+
+**3. Autosave, Open and New can destroy work.**
+- **Where:** PRD §4.5; ARCHITECTURE › Privacy/security/robustness; QA §C.
+- **Why it matters:**
+  - With one autosave slot, opening a file or starting a new project overwrites the previous work. "No destructive action without warning or undo" isn't met.
+  - Two open tabs overwrite each other's autosave.
+  - Nothing says how to recover from a corrupt autosave.
+  - A React render crash can lose the in-memory state.
+- **Fix:** D3.
+
+### High
+
+**4. Export rules are undefined, and "preserve what is shown" can't be met as written.**
+- **Where:** PRD §4.5; DESIGN › Interaction rules and Critical screens #6; QA §C.
+- **Why it matters:**
+  - Exporting at the phone's screen size (390 px wide) gives an unusable figure.
+  - Journey B requires "equation visibility" on the chart, but neither the schema nor the design defines an on-chart equation.
+  - It's unclear whether the app's light/dark theme or the chart preset controls the export.
+  - Web fonts used in chart text are likely lost in the PNG/SVG pipeline [A].
+  - "Cleaned CSV" and "analysis summary" have no defined content, and the CSV formula-injection rule isn't concrete.
+- **Fix:** D4.
+
+**5. Plotly integration traps aren't covered.**
+- **Where:** ARCHITECTURE › Preferred stack; PRD §4.3.
+- **Why it matters:**
+  - Plotly interprets a subset of HTML tags in titles and labels, so user text containing `<b>` or `<a>` changes rendering [A].
+  - On log axes, Plotly expects the range in log10 units [A], so manual min/max would be wrong.
+  - Default hover labels are rounded, but the PRD requires exact X/Y in the tooltip.
+  - If drag-zoom isn't saved to project state, preview, project and export disagree.
+  - WebGL traces become raster images inside SVG exports [V], so the `scattergl` idea conflicts with vector export.
+  - Plotly has opt-in features that send data to its cloud; they must stay off [A].
+- **Fix:** D5.
+
+**6. Some accessibility requirements can't be met by a chart.**
+- **Where:** DESIGN › Primary layout ("focusable plot interactions") and Design QA ("tooltip accessibility"); QA §E.
+- **Why it matters:** Plotly has no keyboard access to individual points. The agent will either stall trying to build it or quietly drop it.
+- **Fix:** D6. Define the data table as the accessible equivalent, plus a generated chart summary and a custom labelled toolbar.
+
+**7. The privacy claim is imprecise and not enforced.**
+- **Where:** PRD §4.1 and §6; ARCHITECTURE › Deployment boundary.
+- **Why it matters:**
+  - Cloudflare, as the host, does receive request metadata, so "no data collected" would be false.
+  - No Content Security Policy (CSP) enforces "local-only".
+  - No test proves the app makes no third-party requests.
+- **Fix:** D7. Exact privacy text, a `_headers` CSP and a network-guard test.
+
+**8. Size limits and hostile-file handling have no numbers.**
+- **Where:** PRD §6 Security; ARCHITECTURE › Performance and › Privacy/security/robustness.
+- **Why it matters:** "Enforce size/row limits" and "zip bombs… when feasible" can't be tested.
+- **Fix:** D8. Concrete limits, XLSX parsing in a Web Worker with a timeout, and file-signature checks.
+
+**9. The project schema is missing fields the requirements need.**
+- **Where:** ARCHITECTURE › Versioned schema proposal.
+- **Why it matters:**
+  - There's no `appVersion`, no record of where data came from (file, header row, decimal separator), no equation-on-chart flag, and no error-bar mode (one column vs two).
+  - Markers aren't an enum.
+  - Columns are referenced by index, so deleting a column breaks series.
+  - JSON turns `NaN` into `null` silently.
+  - "Preserve original data" is ambiguous: it doesn't say whether a second copy is kept.
+- **Fix:** D9.
+
+**10. Design colours fail WCAG AA [V, computed].**
+- **Where:** DESIGN › Visual language.
+- **Why it matters:**
+  - White text on #4F8BFF is 3.25:1.
+  - #4F8BFF on #F7F9FC is 3.08:1.
+  - Cyan #38BDF8 on #F7F9FC is 2.03:1.
+  - The axe check will fail and the agent will improvise colours.
+- **Fix:** D10.
+
+**11. Optional items sit inside the MUST section.**
+- **Where:** PRD §4.3 (bar chart), §4.5 (PDF), §4.2 ("at least 5 series", row reordering), §9 (display downsampling), Journey D (offline).
+- **Why it matters:** These pull effort away from the core journey, and there are no requirement IDs even though TASKS.md is supposed to use them.
+- **Fix:** D11 plus the scope freeze in section C.
+
+**12. The agent workflow can end in a polished shell instead of a working product.**
+- **Where:** IMPLEMENTATION_PLAN › Execution policy, Phases 0–1 and Gates; AGENTS.md › Autonomous workflow.
+- **Why it matters:**
+  - Phase 1 polishes the UI before the data model and fitting exist.
+  - Gates like "professionally formatted" and "zero clipped controls" can't be measured.
+  - No E2E specs are required by name.
+  - Gates written as `a && b` fail in Windows PowerShell 5.1 [V].
+  - Human-only checks have no defined end state, so the agent will either block or claim them.
+- **Fix:** D12.
+
+**13. The sample datasets don't match the PRD.**
+- **Where:** PRD §4.1 and Journey A; `SAMPLE_*.csv`.
+- **Why it matters:**
+  - The "linear calibration" example is actually time vs displacement.
+  - The noisy example has no expected fit values.
+  - Journey A says "choose calibration and select X/Y", but DESIGN says the example is already loaded.
+- **Fix:** D13.
+
+### Medium
+
+**14. Layout duplication** (DESIGN › Primary layout).
+- **Problem:** Left tabs, right inspector and bottom drawer overlap in content, and desktop tab names differ from mobile ones. At 1100 px wide, 1100 − 300 − 320 leaves only 480 px for the chart.
+- **Fix:** For v1, use a left panel (tabs Data · Series · Fit · Style, the same on mobile plus "Plot"), the chart in the centre, and a bottom drawer for the table and issues. Defer the right inspector.
+
+**15. Offline claim vs lazy loading** (PRD Journey D vs ARCHITECTURE › Performance).
+- **Problem:** Lazy-loaded chunks need the network the first time they're used.
+- **Fix:** Prefetch lazy chunks with `import()` at idle after the first render. Reword Journey D to "after full load, import/fit/export work offline". Test with Playwright `context.setOffline(true)`.
+
+**16. No Safari/WebKit in the browser matrix** (PRD §6 Reliability; QA §E).
+- **Fix:** Add Playwright `webkit` and iPhone-profile projects locally. List a real iOS Safari check as pending human verification.
+
+**17. Undo and shortcut rules** (DESIGN › Interaction rules).
+- Ctrl+Z inside text inputs stays native browser undo.
+- Add Ctrl+Y for redo.
+- Keep 100 history steps; merge text edits into one step when committed (blur/Enter).
+- New/Open/Clear and imports are undoable.
+- History isn't kept across reloads.
+
+**18. Row reordering vs line mode** (PRD §4.2).
+- State that lines connect points in table row order.
+- Replace drag reordering with an undoable "Sort table by X".
+
+**19. Manual axis ranges hide points that are still fitted** (PRD §4.3).
+- **Fix:** Show "k points outside visible range (still used in fit)".
+
+**20. "Start blank" is undefined** (DESIGN › Critical screens #1).
+- **Fix:** Create a table with headers "X", "Y" and 10 empty rows. Columns can only be appended. Columns used by a series can't be deleted in v1.
+
+**21. No performance numbers** (ARCHITECTURE › Performance).
+- **Fix:** Initial JS at most 250 KB gzip, not counting lazy chunks. Record the plot chunk size. Record a 5k-point re-render time; more than 1 s counts as P1.
+
+**22. The data grid is the most expensive UI piece** (PRD §4.2).
+- Use a semantic `<table>` with the ARIA grid keyboard pattern.
+- Only virtualize rows above 1,000 (license of any helper to be verified).
+- No commercial or feature-gated grid packages [A].
+
+**23. Rebranding needs to be cheap** (00_START_HERE › Branding caveat).
+- Keep the name in one constant plus metadata.
+- Choose the final name before creating the Cloudflare Pages project, because the project name becomes the `*.pages.dev` subdomain [A: renaming isn't supported].
+
+**24. Toolchain pinning** (ARCHITECTURE › Preferred stack).
+- Pin Node Active LTS with `.nvmrc` and `engines`.
+- Pin the Tailwind major version and follow that version's setup docs.
+- `read-excel-file`'s current major is 9.x, MIT licensed, with `sheet` and `readSheetNames` [V]. Use the installed version's API.
+- npm `xlsx` is frozen at 0.18.5 with CVE-2023-30533 and CVE-2024-22363; patched builds only exist as tarballs on the SheetJS CDN [V]. Use neither.
+
+**25. Missing coefficient uncertainty** (PRD §4.4).
+- **Problem:** Lab reports usually need slope ± standard error, as Excel's LINEST gives.
+- **Fix:** Make it a SHOULD, with the exact formulas in D1, so the agent can't invent them.
+
+**26. No repo URL yet** (PRD §4.6).
+- **Fix:** Use a `REPO_URL` constant. Hide the link while it's unset and flag it in RELEASE_REPORT, rather than shipping a dead link.
+
+**27. CI E2E is vague** (ARCHITECTURE › Quality and deployment).
+- **Problem:** "When feasible within free quotas" can't be checked.
+- **Fix:** Always run Chromium E2E in CI and cache the Playwright browsers. GitHub-hosted runners are free for public repos [A].
+
+---
+
+## C. Scope freeze
+
+These IDs are what TASKS.md uses.
+
+**MUST (launch-blocking)**
+- **M1:** On first visit with no autosave, the calibration example is already plotted. A picker offers the 3 examples (D13).
+- **M2:** Import via paste (textarea), CSV file and XLSX (with sheet selection). Steps: preview → header row → decimal separator → mapping → validation summary.
+- **M3:** Number parsing and exclusions follow D2, with a reason for each excluded cell and raw vs parsed values both visible.
+- **M4:** Table editing: edit cell, add/delete row, append column, rename header, sort by X. Keyboard operable.
+- **M5:** 1–10 series (tested with 5) from one or more tables. Per-series name, colour, marker, line and visibility.
+- **M6:** Scatter and line+markers charts. Title, axis label and unit, manual/auto ranges, linear/log axes with validation, legend, grid, 3 presets.
+- **M7:** Hover shows full-precision values. Accessible chart summary, with the data table as the accessible equivalent (D6).
+- **M8:** Linear and quadratic fits per D1. Equation, coefficients with units, R², points used/excluded, fit range, warnings, copy button, toggles for the fit line and the equation on the chart.
+- **M9:** Symmetric or asymmetric Y error bars, visual only.
+- **M10:** Export per D4: PNG at 1/2/3×, SVG, long-format CSV, JSON and TXT summary.
+- **M11:** `.plotlab.json` save/open with validation and graceful failure.
+- **M12:** Autosave and recovery per D3, plus error boundaries.
+- **M13:** Undo/redo, 100 steps.
+- **M14:** Responsive at 390, 768, 1366 and 1920 px with no page-wide horizontal overflow. Dark and light UI.
+- **M15:** Full keyboard flow, axe clean, colour tokens per D10.
+- **M16:** Privacy per D7: CSP, network guard, About/Privacy/Help/License pages.
+- **M17:** Limits and hostile-input handling per D8.
+- **M18:** `verify` script, CI, README, MIT LICENSE, TASKS.md, DECISIONS.md, RELEASE_REPORT.md.
+
+**SHOULD**
+- **S1:** Coefficient standard errors (D1 formulas).
+- **S2:** "Points outside visible range" notice.
+- **S3:** Single-writer autosave across tabs (navigator.locks).
+- **S4:** WebKit E2E project.
+- **S5:** Idle prefetch of lazy chunks, plus an offline test.
+- **S6:** Inline help popovers for R², log axes, uncertainty and coefficients.
+- **S7:** Restore-defaults for chart settings.
+- **S8:** Call `navigator.storage.persist()`.
+
+**DEFER (to post-v1)**
+- Bar or categorical charts.
+- Print or PDF view, and a custom PDF exporter.
+- Service-worker offline mode.
+- `scattergl` and display downsampling.
+- Excluding individual points or a sub-range from a fit.
+- Weighted, cubic or other fits; residual plots; adjusted R²; confidence bands; p-values.
+- X error bars.
+- Date/time axes.
+- Secondary Y axis.
+- Drag row reordering.
+- Deleting columns that a series uses.
+- The right inspector panel.
+- An in-browser project library.
+- Translations (i18n).
+
+---
+
+## D. Replacement passages
+
+### D1. Numerics (Blocker 1)
+
+**Target: ARCHITECTURE.md › `## Numerics requirements`. Replace the whole section.**
+
+```markdown
+## Numerics requirements (normative)
+Notation: n = valid points used by a series fit; p = parameter count (linear 2, quadratic 3). All tolerances are relative and scale-invariant; tests use exactly these values.
+
+Point use
+- A row is used iff its X and Y cells parse as finite numbers under PRD §4.2 Numeric parsing rules. Uncertainty cells never affect use or the fit; an invalid/missing uncertainty only omits that point's error bar and is counted as "error bar omitted".
+- Duplicate X values are valid replicate measurements: never an error or exclusion (informational count only).
+- Distinct X = exact floating-point inequality; near-duplicates are handled by conditioning checks below.
+
+Stable arithmetic
+- Means: corrected two-pass (m0 = Σv/n; m = m0 + Σ(v − m0)/n).
+- Sums of squares/products: compute on deviations scaled by their max-abs value, rescale after, so any finite input avoids overflow.
+
+Linear OLS, y = m·x + b
+- Requires n ≥ 2 and ≥ 2 distinct X. With sx = sqrt(Sxx/n): if sx ≤ 1e-12·max|xᵢ| refuse ("X values are numerically identical; slope undefined").
+- m = Sxy/Sxx on centered data; b = ȳ − m·x̄.
+
+Quadratic OLS, y = a·x² + b·x + c
+- Requires n ≥ 3 and ≥ 3 distinct X. Use t = (x − x̄)/sx and columns [1, t, t²]; solve by Householder QR (or SVD). Never form or invert XᵀX.
+- cond = ‖R‖₁·‖R⁻¹‖₁. cond > 1e10: refuse ("ill-conditioned; coefficients would be unreliable"). 1e6 < cond ≤ 1e10: return with warning "coefficients may be imprecise".
+- Curve, predictions and residuals are always evaluated in the centered basis. Raw a, b, c are derived by expansion for display. If |x̄|/sx > 1e4, warn "raw coefficients are sensitive to rounding" and also show the centered form y = α(x − x₀)² + β(x − x₀) + γ with x₀ = x̄.
+
+R-squared
+- SST = Σ(y − ȳ)², SSE = Σ(y − ŷ)².
+- Constant Y: if max|yᵢ| = 0 or sqrt(SST/n) ≤ 1e-12·max|yᵢ| → R² is undefined, shown as "R² undefined (Y is constant)"; coefficients are still reported if X checks pass. UI never shows NaN/∞; exports write null plus a reason.
+- Otherwise R² = 1 − SSE/SST. If the computed value lies outside [−1e-9, 1 + 1e-9], show a numerical warning; display is clamped to [0, 1].
+- n = p: show R² = 1 with warning "n equals the number of parameters; R² is not informative".
+
+Standard errors (SHOULD, S1; only when n > p)
+- s² = SSE/(n − p). Linear: SE(m) = s/√Sxx, SE(b) = s·√(1/n + x̄²/Sxx).
+- Quadratic: Cov = s²·R⁻¹R⁻ᵀ in the centered basis, propagated to raw coefficients through the linear expansion map J: Cov_raw = J·Cov·Jᵀ.
+- Label: "standard error (unweighted OLS; assumes independent, constant-variance residuals)". No confidence intervals or p-values in v1.
+
+Fit curve and range
+- "Fit range" = [min x used, max x used]; user-selected sub-ranges are deferred.
+- 256 samples over the fit range, no extrapolation; geometric spacing when the X axis is log. On a log Y axis, non-positive curve values are omitted and noted.
+- Fits use full-precision parsed values of all used points, never rendered coordinates. v1 performs no display downsampling.
+
+Presentation
+- Default 6 significant digits (project setting 3–10). Scientific notation when |v| ≥ 1e6 or 0 < |v| < 1e-4. −0 shows as 0. Signs normalized ("y = 2x − 3").
+- Coefficient units, only when both axis units are non-empty: slope and quadratic b → yUnit/xUnit; quadratic a → yUnit/xUnit²; intercept and c → yUnit. Compound units are parenthesized, e.g. N/(m·s). No simplification or conversion.
+- Copy actions copy displayed text; JSON exports carry full precision (shortest round-trip `String(number)`).
+
+Axes
+- Manual min < max, both finite. A log axis is allowed only if every plotted value on that axis is > 0; otherwise the control is disabled and shows the offending count. Manual log bounds must be > 0.
+- No unit conversion. No "accuracy %" or "scientifically verified" claims.
+```
+
+**Target: DESIGN_SYSTEM.md › Critical screens/states, item 8.** Replace "repeated X for regression" with:
+
+```markdown
+8. Error/empty states: malformed CSV, no valid points, all-identical X or too few distinct X for the chosen fit, ill-conditioned quadratic, unsupported XLS, oversized file.
+```
+
+**Target: QA_RELEASE_CHECKLIST.md › `## A. Mathematical golden tests`. Replace the whole section.**
+
+```markdown
+## A. Mathematical golden tests (Vitest; tolerances normative)
+Default: coefficient relative error ≤ 1e-10; R² absolute error ≤ 1e-12.
+1. Linear exact x=[0,1,2,3,4], y=[1,3,5,7,9] → m=2, b=1, R²=1.
+2. Quadratic exact x=[-2,-1,0,1,2], y=[3,2,3,6,11] → a=1, b=2, c=3, R²=1.
+3. Constant Y: x=[0,1,2], y=[7,7,7] and y=[0.1,0.1,0.1] → |m| ≤ 1e-15·|ȳ|, b=ȳ, R² undefined with message; no NaN in UI or exports.
+4. All X identical x=[2,2,2], y=[1,2,3] → linear and quadratic refused; no coefficients shown.
+5. Too few: linear with 1 point; quadratic x=[0,0,1,1] (2 distinct) → refused.
+6. Replicates allowed: x=[0,0,1,1,2,2], y=[0.9,1.1,2.9,3.1,4.9,5.1] → m=2, b=1, R² = 1 − 0.06/16.06; no error or exclusion.
+7. Large offset linear: x=1e9+[0..4], y=2x+1 → m relative error ≤ 1e-9; |b−1| ≤ 1e-12·(|ȳ|+|m·x̄|); predictions at data X relative error ≤ 1e-12. Repeat with x=1e6+0.1·[0..4].
+8. Large offset quadratic: x=1e5+[-2..2], y=(x−1e5)²+2(x−1e5)+3 → predictions relative error ≤ 1e-9; centered form at x₀=1e5 gives α=1, β=2, γ=3 (≤ 1e-9); raw-coefficient sensitivity warning shown.
+9. Conditioning: x=[0,1,1+1e-12,1+2e-12] → quadratic refused (ill-conditioned). x=[0,1,1+1e-7,1+2e-7] → returned with conditioning warning.
+10. Mixed validity: Y cells ["1","","abc","3","NaN","0","-2e-3"] with X=[0..6] → used rows 0,3,5,6 (the "0" is kept); exclusions by reason exactly: empty 1, non-numeric 1, non-finite 1.
+11. Overflow: x=[1e200,2e200,3e200], y=2x → m=2 (≤ 1e-12), no ∞/NaN.
+12. Tiny scale: x=[0..4], y=1e-20·(2x+1) → m=2e-20, b=1e-20, R²=1; not classified as constant Y.
+13. n = p: linear with 2 points and quadratic with 3 points → R²=1 plus a "not informative" warning.
+14. SAMPLE_NOISY.csv (linear) → m=2.00228571428571, b=0.0126666666666667, R²=0.999025440209081; if S1 is built, SE(m)=0.0312688582554, SE(b)=0.0608873537056. (Computed in the review two ways in double precision; reconfirm with spreadsheet LINEST.)
+15. Error bars: finite and ≥ 0 only; negative/blank/text → bar omitted for that point, point still fitted; results say "unweighted OLS; error bars not used in fit".
+```
+
+### D2. Number parsing (Blocker 2)
+
+**Target: PRD.md › §4.2. Replace two bullets:** "Detect header ambiguity… explicit exclusion count…" and "Support negative and zero numeric values and scientific notation. Display locale-safe numbers; import rules documented." Use this:
+
+```markdown
+- Detect blanks, text in numeric cells, non-finite values and malformed rows; show row-level reasons and exact exclusion counts. Never silently discard rows. Duplicate X values are informational only (valid replicates).
+- **Numeric parsing rules (normative).**
+  - Trim leading/trailing whitespace including U+00A0; map U+2212 (−) to "-".
+  - Decimal-point mode (default): `^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$`. Decimal-comma mode, offered only when the delimiter is not a comma: the same grammar with "," as the decimal mark. No thousands separators in either mode.
+  - Exclusion reasons: `empty`, `non-numeric`, `non-finite` (NaN, Infinity, inf, Excel errors such as #DIV/0!), `separator-ambiguous` (e.g. "1,234" in decimal-point mode: "choose decimal-comma mode or remove thousands separators"), `out-of-range` (parses to ±∞), `underflow` (non-zero text that parses to 0), `date-unsupported`, `boolean`.
+  - Code must not call `Number()`/`parseFloat` on unvalidated cell text (`Number('')` is 0; `parseFloat('12abc')` is 12). Validate with the grammar, then convert the normalized string.
+  - XLSX: finite numeric cells keep full binary precision. Date-formatted cells keep their display text and are excluded as `date-unsupported`. Booleans and Excel error values are excluded.
+  - The importer notes that pasted spreadsheet values are the displayed (possibly rounded) values.
+- **Decoding and structure.**
+  - Detect a BOM (UTF-8, UTF-16LE/BE). Otherwise decode as strict UTF-8; on failure decode as Windows-1252 and show "decoded as Windows-1252".
+  - Papa Parse with `dynamicTyping: false`; CSV and paste cells are stored as strings.
+  - Header row: default is the first non-empty row if any of its cells is non-numeric. The user may choose any of the first 50 rows, or "no header" (names "Column 1…"). Rows above the header are ignored and counted.
+  - Duplicate header names are allowed and shown disambiguated ("Force [2]"). Ragged rows are padded with empty cells.
+  - Paste uses a focused textarea or paste event, not `navigator.clipboard.readText`.
+```
+
+**Target: QA_RELEASE_CHECKLIST.md › §B, the line starting "Numeric locale ambiguities".** Replace with:
+
+```markdown
+- Every PRD §4.2 exclusion reason has a unit test; decimal-comma mode parses "3,14" as 3.14 in a semicolon CSV; "1,234" in decimal-point mode is `separator-ambiguous`; Windows-1252 "µm"/"°C" headers decode correctly; UTF-16LE (Excel "Unicode Text") imports.
+```
+
+### D3. Autosave and recovery (Blocker 3)
+
+**Target: PRD.md › §4.5, the bullet starting "Autosave active work to IndexedDB".** Replace with:
+
+```markdown
+- Autosave and recovery follow ARCHITECTURE "Persistence and recovery contract". New, Open, Load example and Clear never destroy the previous workspace without an undo/restore path. Imported file content never goes to a network endpoint.
+```
+
+**Target: ARCHITECTURE.md › Privacy/security/robustness, the bullet "Autosave failure is visible; user can always download project. Warn before clearing browser data."** Replace with:
+
+```markdown
+- **Persistence and recovery contract.**
+  - IndexedDB database `plotlab`, store `workspace`, keys `current` and `previous`. Autosave `current` 1 s after the last change and on `pagehide`/hidden visibility (best effort).
+  - Before New, Open, Load example (over modified work) or Clear, copy `current` to `previous`. Show a "Restore previous workspace" action; the replace is also on the undo stack.
+  - Startup: if `current` passes schema validation, restore it with a notice ("Restored autosave from <time>", plus Start fresh). If it fails, do not delete it. Offer "Download raw autosave" (exact stored text), "Try previous" and "Start fresh"; deletion only after confirmation.
+  - If IndexedDB is unavailable or a write fails (including QuotaExceededError), show a persistent non-modal banner: "Autosave is off: <reason>. Use Save (.plotlab.json) to keep your work." The app keeps working in memory and retries on the next change. Show a `beforeunload` prompt only while autosave is failing and changes are unsaved.
+  - Multiple tabs (S3): the tab holding Web Lock `plotlab-autosave` writes; other tabs show "Open in another tab — autosave paused here". Without `navigator.locks`, warn via BroadcastChannel.
+  - React error boundaries around app root, chart, table, import and export dialogs. The fallback offers "Download project" (last good in-memory state) and "Reload", and never clears storage.
+  - Opening a file: size check, JSON parse in try/catch, schema validation. A newer `schemaVersion` gives "Created by a newer PlotLab". Any failure leaves the current workspace untouched.
+  - "Clear browser data" deletes both keys after an explicit warning.
+```
+
+### D4. Export rules (High 4)
+
+**Target: PRD.md › §4.5. Replace the first two bullets** ("High-resolution PNG export…" and "Export cleaned dataset…").
+
+```markdown
+- **Figure export.** The export dialog renders a live preview at the export size; the file equals that preview.
+  - Size presets: Report 900×600, Slide 1280×720, Square 800×800, Custom 300–4000 px per side (CSS px). PNG scale 1×/2×/3× (default Report at 2× = 1800×1200 px). SVG is vector at the chosen size.
+  - Export uses the project's chart preset (Lab Paper / Modern Dark / Presentation), never the app UI theme; new projects and samples default to Lab Paper.
+  - Background is opaque by default. A transparent option exists; warn when the preset's text is light.
+  - Contents: title, axis labels with units, legend (series and fit entries), points, error bars, fit curves, and the on-chart equation block when enabled. Never hover labels, toolbars or selection.
+  - Nothing is clipped: titles wrap programmatically, axes use automargin, the legend sits outside the plot area. Tested with a 120-character title and 40-character series names.
+  - Chart text uses a system font stack (Arial, Helvetica, "Liberation Sans", sans-serif); web fonts are not used inside the chart.
+  - Filename: `<sanitized-project-name>-<YYYYMMDD-HHmm>.<ext>`.
+- **Data export (CSV).** One long-format UTF-8 (with BOM), CRLF, RFC 4180 file with columns `series,source_row,x,y,y_err_plus,y_err_minus,status,reason`; "include excluded rows" is on by default.
+  - Numbers use shortest round-trip `String(number)`.
+  - Text fields are quoted. Text values beginning with `=`, `+`, `-`, `@`, TAB or CR are prefixed with `'`; numeric fields are never prefixed.
+- **Analysis summary.** JSON contains appVersion, generatedAt, project name, axis labels/units, and per series: fit kind, status, n used, exclusions by reason, fit range, coefficients (full precision and displayed), R² (or null plus reason), standard errors if available, warnings, and `method: "unweighted OLS; error bars not used in fit"`. TXT is a human-readable rendering of the same object.
+```
+
+**Target: DESIGN_SYSTEM.md › Interaction rules, the bullet "Export must preserve what is shown and must never crop titles or legends."** Replace with:
+
+```markdown
+- The export preview is the source of truth: the exported file matches the preview at the chosen size and preset, and never crops titles, legends or the equation block.
+```
+
+### D5. Plotly integration (High 5)
+
+**Target: ARCHITECTURE.md › Preferred stack, the Plotly bullet.** Replace with:
+
+```markdown
+- Plotly.js partial bundle `plotly.js-basic-dist-min` (scatter, bar, pie only), loaded via dynamic `import()`. Verify the license and version at install and record the chunk size in docs/PERFORMANCE.md. If the production CSP (see Privacy) fails without `'unsafe-eval'`, evaluate `plotly.js-strict-dist-min` (built without `new Function`, about 10% larger than standard builds, but it contains all trace types) and record the decision; never add `'unsafe-eval'` silently.
+  - Thin custom wrapper (`Plotly.react`, `Plotly.purge`, ResizeObserver). Do not use react-plotly.js unless it is verified compatible with the installed React major.
+  - No `scattergl` in v1 (WebGL traces are rasterized inside SVG export).
+  - Config: `displayModeBar: false`, `displaylogo: false`, `showLink: false`, `showSendToCloud: false`, `showEditInChartStudio: false`. Our own accessible toolbar replaces the modebar.
+  - Escape `&`, `<`, `>` in all user text passed to Plotly (title, labels, units, series names, hover) because Plotly interprets a subset of HTML tags. Unit test: `<b>x</b> & <a href="javascript:1">` renders literally.
+  - Log axes: Plotly expects a log axis `range` in log10 units. The adapter converts project min/max, which are always stored in data units. Unit-tested.
+  - Hover uses `hovertemplate` with per-point `customdata` (full-precision values and source row), not tick-based rounding.
+  - Drag-zoom, pan and double-click reset write the resulting axis ranges to project state (undoable), so preview, project and export always agree. "Auto range" clears manual bounds.
+  - Equation block: a Plotly annotation in paper coordinates, top-left inside the plot, one line per visible fitted series with `showEquationOnChart`: "<series name>: y = …, R² = …". The series name is always present, so meaning is not carried by colour alone.
+```
+
+### D6. Chart accessibility (High 6)
+
+**Target: DESIGN_SYSTEM.md › Design QA, the bullet starting "Test visible focus, text contrast…".** Replace with:
+
+```markdown
+- **Chart accessibility contract.**
+  - The chart is a `<figure>` with `tabindex=0`, labelled by the chart title and described by a visually hidden, auto-generated summary: series names, points used/excluded, axis labels/units/scales/ranges, fit equations and R².
+  - Point-level values are reached by keyboard and screen reader through the data table (with a status/reason column), not inside the plot. Hover tooltips are a pointer convenience and never the only path to a value.
+  - Chart toolbar: labelled buttons Zoom in, Zoom out, Auto range, Export.
+  - Tab order: top bar → panel tabs (ARIA tabs, arrow keys) → panel controls → chart toolbar → chart figure → table. The table follows the ARIA grid pattern: arrows move, Enter/F2 edit, Enter commit, Escape cancel.
+  - Status is never colour-only: icon plus text (e.g. "Excluded: non-numeric").
+  - Automated: axe reports zero serious/critical violations for fresh workspace, each import step, export dialog, error state, both UI themes, at 390 and 1366 px. A Playwright keyboard-only spec runs sample → linear fit → SVG export without pointer events.
+```
+
+### D7. Privacy and CSP (High 7)
+
+**Target: PRD.md › §4.1, the bullet "No user data leaves the browser; display this accurately, not as a vague claim."** Replace with:
+
+```markdown
+- Privacy page and README use this statement (adjust only the product name): "PlotLab runs entirely in your browser. Files you open or paste, and your projects, are processed on your device and never uploaded. Autosave uses your browser's storage (IndexedDB) on this device only. The site is served as static files by Cloudflare Pages; like any web host, Cloudflare receives standard request information (such as IP address and browser type) when you load the site. PlotLab itself adds no analytics, cookies or trackers."
+```
+
+**Target: ARCHITECTURE.md › Deployment boundary.** Append:
+
+```markdown
+`public/_headers` (copied to `dist`) sets: `Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'`, plus `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, `Permissions-Policy: camera=(), microphone=(), geolocation=()`. `vite preview` is configured with identical headers so E2E runs under the production CSP. Keep the default SPA fallback by not shipping a root `404.html`. A Playwright fixture applied to every spec fails on any request whose origin differs from the app origin and on any non-GET request. Owner deploy checklist: leave Cloudflare Web Analytics disabled for the Pages project.
+```
+
+### D8. Limits and hostile files (High 8)
+
+**Target: ARCHITECTURE.md › Performance, first bullet; and Privacy/security/robustness, the bullet starting "Defend against malicious JSON".** Replace both with:
+
+```markdown
+- **Limits (defaults; changes require measured evidence in docs/DECISIONS.md).**
+  - Files: CSV/TSV ≤ 10 MB, pasted text ≤ 5 MB, XLSX ≤ 10 MB, `.plotlab.json` ≤ 25 MB.
+  - Tables: ≤ 100,000 rows × 200 columns; cell text ≤ 10,000 characters; ≤ 10 tables; ≤ 10 series.
+  - Plotting: ≤ 50,000 used points per project. Beyond that the series is not plotted or fitted and the message suggests subsetting; there is no hidden downsampling.
+  - Every limit message names the limit and the actual value.
+- **Hostile input.**
+  - Check file signatures: `.xlsx` must start with `50 4B 03 04`; `D0 CF 11 E0` gives "Legacy .xls is not supported — save as .xlsx or CSV".
+  - XLSX parsing, and CSV over 1 MB, runs in a Web Worker. The main thread terminates it after 15 s or on error with "File too large/complex or corrupt", leaving existing work untouched.
+  - Project JSON: size check before `JSON.parse`; Zod schema with bounded array lengths matching the limits; unknown keys stripped; no deep-merge of untrusted objects; URLs in files are never fetched.
+```
+
+### D9. Project schema (High 9)
+
+**Target: ARCHITECTURE.md › Versioned schema proposal. Replace the code block and its note.**
+
+````markdown
+```
+type Cell = string | number | null;   // number only from XLSX numeric cells; always finite
+type Axis = { label: string; unit: string; scale: 'linear' | 'log';
+              min: number | null; max: number | null };  // data units (never log10); null = auto
+type PlotLabProject = {
+  schemaVersion: 1;
+  app: 'plotlab'; appVersion: string;
+  id: string; name: string; createdAt: string; updatedAt: string;
+  settings: { significantDigits: number };               // 3–10, default 6
+  tables: Array<{
+    id: string; name: string; headers: string[]; rows: Cell[][];
+    source: { kind: 'sample' | 'csv' | 'paste' | 'xlsx' | 'blank';
+              fileName: string | null; sheetName: string | null;
+              headerRowIndex: number | null; decimalSeparator: '.' | ','; encoding: string | null };
+  }>;
+  series: Array<{
+    id: string; name: string; tableId: string; xColumn: number; yColumn: number;
+    errorBars: { mode: 'none' } | { mode: 'symmetric'; column: number }
+             | { mode: 'asymmetric'; plusColumn: number; minusColumn: number };
+    visible: boolean;
+    style: { color: string /* #RRGGBB */;
+             marker: 'circle' | 'square' | 'diamond' | 'triangle-up' | 'cross' | 'x';
+             markerSize: number /* 3–16 */; showMarkers: boolean; showLine: boolean;
+             lineWidth: number /* 0.5–6 */ };
+    fit: { kind: 'none' | 'linear' | 'quadratic'; visible: boolean; showEquationOnChart: boolean };
+  }>;
+  chart: { title: string; x: Axis; y: Axis;
+           theme: 'lab-paper' | 'modern-dark' | 'presentation'; legend: boolean; grid: boolean };
+  export: { preset: 'report' | 'slide' | 'square' | 'custom'; width: number; height: number;
+            scale: 1 | 2 | 3; transparent: boolean };
+};
+```
+Rules: `rows` hold raw cell values (CSV/paste: decoded strings; XLSX: finite numbers or display strings). Edits overwrite raw cells and are undoable; "original data" means raw cell text before numeric parsing, and no second pristine copy is kept. Column indices are stable: columns may be appended and headers renamed, and deleting a column used by a series is blocked in v1. Parsed points, exclusions and fit results are never serialized; they are recomputed. The serializer asserts no NaN/∞. The schema may be refined once in Phase 0, then locked with save→open deep-equal tests for all examples and a 5-series fixture.
+````
+
+### D10. Colour tokens (High 10)
+
+**Target: DESIGN_SYSTEM.md › Visual language, the bullet starting "Primary accent".** Replace with:
+
+```markdown
+- Accent, dark UI: #4F8BFF (5.89:1 on #0A0F1C, 5.47:1 on #111827). Labels on filled accent buttons use #0A0F1C (5.89:1); white on #4F8BFF is 3.25:1 and is not allowed for text.
+- Accent, light UI: #2563EB (4.90:1 on #F7F9FC; white label 5.17:1). In light UI, #4F8BFF (3.08:1) is limited to non-text graphics, and cyan #38BDF8 (2.03:1) is decorative only.
+- Success/warning colours are always paired with an icon and text.
+- docs/DESIGN_TOKENS.md lists every text/background token pair; a unit test asserts WCAG ratios ≥ 4.5:1 for normal text and ≥ 3:1 for large text and UI components.
+- Each chart preset has an 8-colour series palette with ≥ 3:1 contrast against that preset's plot background, combined with distinct default marker shapes per series index and dashed fit lines, so series are distinguishable without colour.
+```
+
+### D11. Scope (High 11)
+
+**Target: PRD.md › §4.** Insert directly under `## 4. MVP scope (MUST deliver)`:
+
+```markdown
+### 4.0 v1 scope freeze (normative)
+MUST M1–M18, SHOULD S1–S8 and DEFER items are exactly as listed in the audit scope freeze, copied here verbatim. Only M-items gate release. S-items are built only after every M-item is verified. DEFER items are not started; any text below that mentions a DEFER item is informational.
+```
+
+Then replace these lines:
+- **§4.2** "Support at least 5 series…" → `- 1–10 series (tested with 5), each with independent X/Y mapping and style.`
+- **§4.2** "Edit, add, delete, and reorder rows…" → `- Edit cells, add/delete rows, append columns, rename headers and sort by X in a keyboard-accessible table, with undo. Line mode connects points in table row order.`
+- **§4.3** first bullet → `- High-quality XY scatter and XY line+markers. (Bar/categorical charts: deferred.)`
+- **§4.5** PDF bullet → `- PDF: deferred. README explains placing the exported SVG/PNG into documents.`
+- **§9** "Extremely large datasets…" → `- Datasets beyond the documented limits are refused with a clear message; v1 never downsamples displayed data.`
+- **Journey D**, last sentence → `After the app has fully loaded, import, fitting and export work with the network disconnected (S5 test); full offline launch is deferred.`
+
+### D12. Agent workflow (High 12)
+
+**Target: IMPLEMENTATION_PLAN.md › `## Execution policy`. Replace the whole section.**
+
+```markdown
+## Execution policy
+- TASKS.md tracks PRD §4.0 IDs (M1–M18, S1–S8). Allowed statuses: `todo`, `in-progress`, `implemented-untested`, `verified` (needs test file path plus passing command output), `deferred` (reason), `blocked` (external cause). Only `verified` counts as done.
+- Gate command: `npm run verify` (package script = lint, typecheck, unit tests and build, chained inside the npm script; Windows PowerShell 5.1 does not support `&&` on the command line). Plus `npm run test:e2e` once specs exist.
+- Required Playwright specs (Chromium in CI; Chromium, Firefox and WebKit locally): `journey-a`, `journey-b`, `journey-c`, `journey-d-mobile`, `keyboard-flow`, `a11y-axe`, `autosave-recovery`, `export-fidelity`, and a network-guard fixture applied to all.
+- Do not stop after planning. Leave the app runnable and committed after each phase. Never weaken, skip or delete a test to pass a gate; log genuine spec defects in docs/DECISIONS.md.
+- Human-only items (real-device and cross-browser visual review, brand clearance, publishing, live URL) are never blockers and never claimed. List them under "Pending human verification" in docs/RELEASE_REPORT.md. The agent's end state is "release candidate".
+```
+
+**Target: IMPLEMENTATION_PLAN.md › Phase 0 and Phase 1.** Append to Phase 0 Tasks, and replace the Phase 0 Gate and all of Phase 1:
+
+```markdown
+- Implement and unit-test pure domain modules first: numeric parsing grammar (PRD §4.2), numerics (QA §A 1–15), schema plus serializer.
+Gate: `npm ci` then `npm run verify` pass; QA §A all green. Commit.
+
+## Phase 1 - Vertical slice (core journey end-to-end)
+Tasks:
+- Minimal tokenized shell (dark/light), calibration example preloaded (M1), Plotly chart, linear and quadratic fit with results panel and copy, SVG/PNG export at the Report preset, autosave of `current`, privacy CSP headers.
+Gate: `journey-a` passes (m=2, b=1, R²=1 displayed; downloaded SVG contains title, axis titles with units, legend entries and fit path); network guard passes; `npm run verify` green. Commit. Visual polish happens in later phases only after this gate passes.
+```
+
+### D13. Sample datasets (High 13)
+
+**Target: PRD.md › §4.1, bullets 2–3; and Journey A.** Replace the two bullets with:
+
+```markdown
+- Bundled examples (registry in `src/domain/examples.ts`; files in `public/examples/`):
+
+| id | file | scenario | X | Y | error bars | default fit | expected |
+|---|---|---|---|---|---|---|---|
+| calibration | SAMPLE_DATA.csv (headers renamed to `Reference mass (g),Sensor output (mV),Output uncertainty (mV)`; values unchanged) | Load-cell calibration | Reference mass (g) | Sensor output (mV) | symmetric | linear | m = 2 mV/g, b = 1 mV, R² = 1 |
+| spring | SAMPLE_QUADRATIC.csv (headers `Displacement (m),Force (N)`) | Nonlinear spring (synthetic exact) | Displacement (m) | Force (N) | none | quadratic | a = 1 N/m², b = 2 N/m, c = 3 N, R² = 1 |
+| iv-noisy | SAMPLE_NOISY.csv | Resistor I–V with measurement error | Voltage (V) | Current (mA) | symmetric | linear | QA §A 14 values |
+```
+
+Replace Journey A's first sentence with:
+
+```markdown
+Given a first-time visitor on desktop with no autosave, the calibration example is already plotted with mapped X/Y, axis labels and units; choosing Fit → Linear shows m = 2 mV/g, b = 1 mV, R² = 1. They copy the equation and download an SVG containing the title, units, legend and fit line. No account required.
+```
+
+Also add a Journey B fixture, `tests/fixtures/journey-b.csv`:
+
+```
+Load (N),Extension (mm),Note
+0,0.00,start
+1,0.52,
+2,,missing reading
+3,1.49,
+4,abc,typo
+5,2.51,
+6,3.02,
+,3.55,no load recorded
+8,4.01,
+```
+
+Expected: 6 rows used, 3 excluded (Y empty, Y non-numeric, X empty). The "0.00" row is kept.
+
+---
+
+## E. Agent handoff quality checklist
+
+1. Every M-item in PRD §4.0 has a TASKS.md row with status `verified`, a test file path and the passing command output.
+2. QA §A tests 1–15 exist in Vitest with the stated tolerances and pass.
+3. Every PRD §4.2 exclusion reason has a unit test, and CI fails if `Number(`/`parseFloat(` appears on cell text outside the parsing module.
+4. Save → open deep-equals for the 3 examples and a 5-series fixture. Corrupt, newer-version and oversized files are rejected with the workspace unchanged.
+5. The network-guard fixture passes in every E2E spec: zero cross-origin and zero non-GET requests.
+6. The shipped `_headers` CSP has no `'unsafe-eval'`, and the E2E suite runs under the same headers.
+7. axe reports 0 serious/critical violations on the listed states in both UI themes at 390 and 1366 px.
+8. The keyboard-only spec completes sample → linear fit → SVG export with no pointer events.
+9. At 390×844, 768×1024 and 1366×768, `document.documentElement.scrollWidth ≤ clientWidth` on every main view.
+10. The exported SVG contains the title, axis titles with units, legend entries and fit path. PNG pixel size equals width·scale × height·scale. A 120-character title isn't clipped.
+11. CSV export: formula-prefixed text is neutralized, `-2.5` numeric is unchanged, and `Number(exported) === original` for every exported number.
+12. Autosave: reload restores work; after New/Open, `previous` can be restored; IndexedDB blocked or quota exceeded shows the banner without a crash.
+13. `npm ci`, `npm run verify` and `npm run test:e2e` pass on a clean checkout, and CI is green on the commit hash cited in RELEASE_REPORT.md.
+14. Initial JS is at most 250 KB gzip (not counting lazy chunks); the plot chunk size and 5k-point re-render time are recorded in docs/PERFORMANCE.md.
+15. RELEASE_REPORT.md lists every M/S item's status, every deferral with its reason, and the pending human checks (real browsers and iOS, brand clearance, live URL) without claiming any of them.

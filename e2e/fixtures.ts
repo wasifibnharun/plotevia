@@ -1,0 +1,61 @@
+import { test as base, expect } from '@playwright/test';
+
+export const test = base.extend<{ networkGuard: void }>({
+  networkGuard: [
+    async ({ page, baseURL }, use) => {
+      const origin = new URL(baseURL ?? 'http://127.0.0.1:4173').origin;
+      const violations: string[] = [];
+      const consoleErrors: string[] = [];
+      const pageErrors: string[] = [];
+
+      page.on('request', (req) => {
+        const url = req.url();
+        if (url.startsWith('data:') || url.startsWith('blob:')) return;
+        let reqOrigin: string;
+        try {
+          reqOrigin = new URL(url).origin;
+        } catch {
+          violations.push(`Unparseable request URL: ${url}`);
+          return;
+        }
+        if (reqOrigin !== origin) {
+          violations.push(`Cross-origin request blocked by guard: ${req.method()} ${url}`);
+        }
+        if (req.method() !== 'GET') {
+          violations.push(`Non-GET request blocked by guard: ${req.method()} ${url}`);
+        }
+      });
+
+      page.on('response', (res) => {
+        if (res.url() === `${origin}/`) {
+          const csp = res.headers()['content-security-policy'] ?? '';
+          if (!csp.includes("script-src 'self'")) {
+            violations.push(`Missing strict script-src 'self' CSP header: ${csp}`);
+          }
+          if (/unsafe-eval/i.test(csp)) {
+            violations.push(`Forbidden unsafe-eval in CSP header: ${csp}`);
+          }
+        }
+      });
+
+      page.on('console', (msg) => {
+        if (msg.type() === 'error') {
+          consoleErrors.push(msg.text());
+        }
+      });
+
+      page.on('pageerror', (err) => {
+        pageErrors.push(err.message);
+      });
+
+      await use();
+
+      expect(violations, `Network/CSP guard violations:\n${violations.join('\n')}`).toEqual([]);
+      expect(pageErrors, `Uncaught page errors:\n${pageErrors.join('\n')}`).toEqual([]);
+      expect(consoleErrors, `Console errors:\n${consoleErrors.join('\n')}`).toEqual([]);
+    },
+    { auto: true },
+  ],
+});
+
+export { expect };
