@@ -8,6 +8,7 @@ import { LeftPanel } from './components/LeftPanel';
 import { RecoveryModals } from './components/RecoveryModals';
 import { TopBar } from './components/TopBar';
 import { ChartFigure } from './features/chart/ChartFigure';
+import { loadPlotly } from './features/chart/loadPlotly';
 import { ExportDialog } from './features/export/ExportDialog';
 import { ImportWizard } from './features/import/ImportWizard';
 import { useMediaQuery } from './hooks/useMediaQuery';
@@ -53,9 +54,28 @@ export function App() {
     };
     window.addEventListener('pagehide', onPageHide);
     document.addEventListener('visibilitychange', onVisibilityOrHide);
+
+    // S5: Idle prefetch of lazy Plotly chunk after first render
+    const prefetch = () => {
+      void loadPlotly();
+    };
+    let idleId: number | null = null;
+    if ('requestIdleCallback' in window && typeof window.requestIdleCallback === 'function') {
+      idleId = window.requestIdleCallback(prefetch, { timeout: 1500 });
+    } else {
+      idleId = window.setTimeout(prefetch, 400);
+    }
+
     return () => {
       window.removeEventListener('pagehide', onPageHide);
       document.removeEventListener('visibilitychange', onVisibilityOrHide);
+      if (idleId !== null) {
+        if ('cancelIdleCallback' in window && typeof window.cancelIdleCallback === 'function') {
+          window.cancelIdleCallback(idleId);
+        } else {
+          window.clearTimeout(idleId);
+        }
+      }
     };
   }, [initializeApp, flushAutosaveNow]);
 
@@ -84,7 +104,7 @@ export function App() {
 
   return (
     <ErrorBoundary areaName="Application shell" getProjectSnapshot={getProjectSnapshot}>
-      <div className="flex h-full min-h-screen flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+      <div className="flex min-h-screen flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)] lg:h-screen lg:overflow-hidden">
         <TopBar />
 
         {/* Autosave / Multi-tab / Recovery banners */}
@@ -161,23 +181,30 @@ export function App() {
         {/* Main Workspace: Desktop 1 left panel + center plot; narrow viewports tabbed */}
         <main className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[290px_1fr]">
           {isDesktop && (
-            <div className="min-h-0">
+            <div className="min-h-0 overflow-hidden">
               <LeftPanel includePlotTab={false} />
             </div>
           )}
 
-          <div className="flex min-h-0 flex-col">
+          <div className="flex min-h-0 flex-col lg:overflow-hidden">
             {!isDesktop && <LeftPanel includePlotTab={true} />}
 
-            <div className={`min-h-0 flex-1 p-3 sm:p-4 ${isDesktop || activeTab === 'plot' ? 'block' : 'hidden'}`}>
+            <div
+              id={!isDesktop && activeTab === 'plot' ? 'panel-plot' : undefined}
+              role={!isDesktop && activeTab === 'plot' ? 'tabpanel' : undefined}
+              aria-labelledby={!isDesktop && activeTab === 'plot' ? 'tab-plot' : undefined}
+              className={`min-h-0 flex-1 overflow-hidden p-3 sm:p-4 ${isDesktop || activeTab === 'plot' ? 'block' : 'hidden'}`}
+            >
               <ErrorBoundary areaName="Chart renderer" getProjectSnapshot={getProjectSnapshot}>
                 <ChartFigure />
               </ErrorBoundary>
             </div>
 
-            <ErrorBoundary areaName="Data table" getProjectSnapshot={getProjectSnapshot}>
-              <BottomDrawer />
-            </ErrorBoundary>
+            <div className="shrink-0">
+              <ErrorBoundary areaName="Data table" getProjectSnapshot={getProjectSnapshot}>
+                <BottomDrawer />
+              </ErrorBoundary>
+            </div>
           </div>
         </main>
 
@@ -206,7 +233,7 @@ export function App() {
           <div
             role="status"
             data-testid="app-toast"
-            className="fixed bottom-4 right-4 z-50 flex max-w-sm items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2.5 text-xs shadow-xl"
+            className="fixed bottom-10 right-4 z-50 flex max-w-sm items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3.5 py-2.5 text-xs shadow-xl"
           >
             <span className="flex-1">{toast.message}</span>
             <button

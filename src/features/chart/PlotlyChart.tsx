@@ -122,6 +122,17 @@ export const PlotlyChart = forwardRef<PlotlyChartHandle, PlotlyChartProps>(funct
           gd.removeAllListeners('plotly_relayout');
           gd.on('plotly_relayout', (ev) => {
             if (isUpdatingProgrammatically.current || !onRangeChangeRef.current) return;
+            const hasAxisChange =
+              'xaxis.autorange' in ev ||
+              'yaxis.autorange' in ev ||
+              'xaxis.range[0]' in ev ||
+              'xaxis.range[1]' in ev ||
+              'yaxis.range[0]' in ev ||
+              'yaxis.range[1]' in ev ||
+              'xaxis.range' in ev ||
+              'yaxis.range' in ev;
+            if (!hasAxisChange) return;
+
             const autoX = ev['xaxis.autorange'] === true;
             const autoY = ev['yaxis.autorange'] === true;
             if (autoX || autoY) {
@@ -132,6 +143,8 @@ export const PlotlyChart = forwardRef<PlotlyChartHandle, PlotlyChartProps>(funct
             const x1 = ev['xaxis.range[1]'];
             const y0 = ev['yaxis.range[0]'];
             const y1 = ev['yaxis.range[1]'];
+            const xArr = Array.isArray(ev['xaxis.range']) ? ev['xaxis.range'] : null;
+            const yArr = Array.isArray(ev['yaxis.range']) ? ev['yaxis.range'] : null;
             const fullX = gd._fullLayout?.xaxis?.range;
             const fullY = gd._fullLayout?.yaxis?.range;
 
@@ -140,12 +153,16 @@ export const PlotlyChart = forwardRef<PlotlyChartHandle, PlotlyChartProps>(funct
 
             if (typeof x0 === 'number' && typeof x1 === 'number') {
               nextX = plotlyRangeToDataRange([x0, x1], xScaleRef.current);
+            } else if (xArr && typeof xArr[0] === 'number' && typeof xArr[1] === 'number') {
+              nextX = plotlyRangeToDataRange([xArr[0], xArr[1]], xScaleRef.current);
             } else if (fullX && fullX.length === 2) {
               nextX = plotlyRangeToDataRange(fullX, xScaleRef.current);
             }
 
             if (typeof y0 === 'number' && typeof y1 === 'number') {
               nextY = plotlyRangeToDataRange([y0, y1], yScaleRef.current);
+            } else if (yArr && typeof yArr[0] === 'number' && typeof yArr[1] === 'number') {
+              nextY = plotlyRangeToDataRange([yArr[0], yArr[1]], yScaleRef.current);
             } else if (fullY && fullY.length === 2) {
               nextY = plotlyRangeToDataRange(fullY, yScaleRef.current);
             }

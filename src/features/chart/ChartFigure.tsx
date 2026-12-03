@@ -147,7 +147,7 @@ export function ChartFigure() {
         tabIndex={0}
         aria-label={project.chart.title || 'Scientific XY chart'}
         aria-describedby={summaryId}
-        className="relative flex-1 min-h-[300px] overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2"
+        className="relative h-[360px] lg:h-auto lg:flex-1 lg:min-h-[220px] overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2"
       >
         <figcaption id={summaryId} className="sr-only">
           {accessibleSummary}
@@ -161,6 +161,7 @@ export function ChartFigure() {
           yScale={project.chart.y.scale}
           onRangeChange={updateChartRangesFromInteraction}
           testId="main-plotly-chart"
+          className="h-full w-full"
         />
       </figure>
     </section>

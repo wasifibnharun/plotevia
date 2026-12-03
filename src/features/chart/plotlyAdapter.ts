@@ -328,7 +328,14 @@ export function buildPlotlyFigure(
             ? formatCenteredQuadraticEquation(fit, sig)
             : formatFitEquation(fit, sig);
           const r2Str = fit.r2 === null ? 'R² = undefined (constant Y)' : `R² = ${formatSignificant(fit.r2, sig)}`;
-          equationLines.push(`${seriesNameEsc}: ${escapePlotlyHtml(eqStr)}, ${escapePlotlyHtml(r2Str)}`);
+          const singleLine = `${seriesNameEsc}: ${escapePlotlyHtml(eqStr)}, ${escapePlotlyHtml(r2Str)}`;
+          if (!forExport && singleLine.length > 42) {
+            equationLines.push(
+              `${seriesNameEsc}:<br>${escapePlotlyHtml(eqStr)}<br>${escapePlotlyHtml(r2Str)}`,
+            );
+          } else {
+            equationLines.push(singleLine);
+          }
         }
       }
     }
