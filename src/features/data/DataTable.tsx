@@ -160,7 +160,7 @@ export function DataTable() {
     el?.focus();
   };
 
-  const handleCellKeyDown = (e: KeyboardEvent<HTMLTableCellElement>, r: number, c: number) => {
+  const handleCellKeyDown = (e: KeyboardEvent<HTMLElement>, r: number, c: number) => {
     if (editingCell && editingCell.r === r && editingCell.c === c) return;
     if (e.key === 'ArrowRight') {
       e.preventDefault();
@@ -174,7 +174,7 @@ export function DataTable() {
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       focusGridCell(Math.max(0, r - 1), c);
-    } else if (e.key === 'Enter' || e.key === 'F2') {
+    } else if (e.key === 'F2') {
       e.preventDefault();
       const raw = table.rows[r]?.[c];
       setEditingCell({ r, c, draft: raw === null || raw === undefined ? '' : String(raw) });
@@ -312,16 +312,8 @@ export function DataTable() {
                     return (
                       <td
                         key={cIdx}
-                        ref={(el) => {
-                          const key = `${rIdx}:${cIdx}`;
-                          if (el) cellRefs.current.set(key, el);
-                          else cellRefs.current.delete(key);
-                        }}
-                        tabIndex={rIdx === 0 && cIdx === 0 ? 0 : -1}
-                        data-testid={`cell-${rIdx}-${cIdx}`}
-                        onKeyDown={(e) => handleCellKeyDown(e, rIdx, cIdx)}
-                        onDoubleClick={() => setEditingCell({ r: rIdx, c: cIdx, draft: displayStr })}
-                        className="font-mono-tabular min-w-[76px] px-2 py-1 focus:bg-[var(--bg-surface-2)]"
+                        role="gridcell"
+                        className="font-mono-tabular min-w-[76px] px-2 py-1"
                       >
                         {isEditing ? (
                           <input
@@ -348,9 +340,18 @@ export function DataTable() {
                           />
                         ) : (
                           <button
+                            ref={(el) => {
+                              const key = `${rIdx}:${cIdx}`;
+                              if (el) cellRefs.current.set(key, el);
+                              else cellRefs.current.delete(key);
+                            }}
                             type="button"
+                            tabIndex={rIdx === 0 && cIdx === 0 ? 0 : -1}
+                            data-testid={`cell-${rIdx}-${cIdx}`}
+                            aria-label={`Row ${rIdx + 1} ${table.headers[cIdx]}: ${displayStr || 'empty'}`}
+                            onKeyDown={(e) => handleCellKeyDown(e, rIdx, cIdx)}
                             onClick={() => setEditingCell({ r: rIdx, c: cIdx, draft: displayStr })}
-                            className="block w-full min-h-[24px] text-left"
+                            className="block w-full min-h-[24px] rounded px-1 text-left focus:bg-[var(--bg-surface-2)]"
                           >
                             <span>{displayStr || <span className="text-[var(--text-muted)]">∅</span>}</span>
                             {parsedHint && (

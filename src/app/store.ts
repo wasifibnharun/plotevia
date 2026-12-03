@@ -178,7 +178,7 @@ export const usePlotLabStore = create<PlotLabStoreState>((set, get) => ({
   hasUserModified: false,
 
   uiTheme: initialUiTheme,
-  activeTab: 'fit',
+  activeTab: typeof window !== 'undefined' && window.innerWidth < 1024 ? 'plot' : 'fit',
   activeSeriesId: initialProject.series[0]?.id ?? '',
   activeTableId: initialProject.tables[0]?.id ?? '',
   drawerOpen: true,

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Download, FileSpreadsheet, FileText, Image as ImageIcon, X } from 'lucide-react';
 import { usePlotLabStore } from '../../app/store';
 import {
@@ -17,6 +17,7 @@ import type { ExportPreset } from '../../domain/project';
 import { buildPlotlyFigure } from '../chart/plotlyAdapter';
 import { loadPlotly } from '../chart/loadPlotly';
 import { PlotlyChart } from '../chart/PlotlyChart';
+import { useMediaQuery } from '../../hooks/useMediaQuery';
 
 const PRESETS: Record<Exclude<ExportPreset, 'custom'>, { label: string; width: number; height: number }> = {
   report: { label: 'Report (900×600)', width: 900, height: 600 },
@@ -44,6 +45,12 @@ export function ExportDialog() {
 
   const [includeExcludedCsv, setIncludeExcludedCsv] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const isWide = useMediaQuery('(min-width: 640px)');
+
+  useEffect(() => {
+    closeBtnRef.current?.focus();
+  }, []);
 
   const exp = project.export;
   const clampedWidth = Math.min(MAX_EXPORT_SVG_DIM, Math.max(MIN_EXPORT_DIM, exp.width));
@@ -155,7 +162,7 @@ export function ExportDialog() {
     showToast('success', `Exported ${fname}`);
   };
 
-  const previewScale = Math.min(1, 520 / clampedWidth, 340 / clampedHeight);
+  const previewScale = Math.min(1, (isWide ? 520 : 280) / clampedWidth, 340 / clampedHeight);
 
   return (
     <div
@@ -175,6 +182,7 @@ export function ExportDialog() {
             </p>
           </div>
           <button
+            ref={closeBtnRef}
             type="button"
             aria-label="Close export dialog"
             onClick={() => setModal(null)}
@@ -373,7 +381,12 @@ export function ExportDialog() {
           </div>
 
           {/* Dedicated Export Preview */}
-          <div className="flex flex-col items-center justify-center overflow-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-4">
+          <div
+            tabIndex={0}
+            role="region"
+            aria-label="Live export preview"
+            className="flex flex-col items-center justify-center overflow-auto rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-4"
+          >
             <div className="mb-2 text-xs text-[var(--text-muted)]">
               Live Export Preview ({clampedWidth} × {clampedHeight} CSS px)
             </div>
