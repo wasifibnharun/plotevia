@@ -119,8 +119,14 @@ export function ExportDialog() {
         { data: previewFig.data, layout: previewFig.layout, config: previewFig.config },
         { format: 'png', width: clampedWidth, height: clampedHeight, scale: exp.scale },
       );
-      const res = await fetch(dataUrl);
-      const blob = await res.blob();
+      const commaIdx = dataUrl.indexOf(',');
+      const b64 = commaIdx >= 0 ? dataUrl.slice(commaIdx + 1) : dataUrl;
+      const binStr = atob(b64);
+      const bytes = new Uint8Array(binStr.length);
+      for (let i = 0; i < binStr.length; i++) {
+        bytes[i] = binStr.charCodeAt(i);
+      }
+      const blob = new Blob([bytes], { type: 'image/png' });
       const fname = `${sanitizeExportFilename(project.name)}.png`;
       triggerDownload(blob, fname);
       showToast('success', `Exported ${fname} (${physicalW}×${physicalH} px)`);
