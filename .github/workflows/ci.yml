@@ -38,4 +38,4 @@ jobs:
         if: steps.playwright-cache.outputs.cache-hit == 'true'
         run: npx playwright install-deps chromium
       - name: Run Playwright E2E (Chromium)
-        run: npm run test:e2e -- --project=chromium
+        run: npx playwright test --project=chromium

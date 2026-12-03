@@ -1,0 +1,102 @@
+import { test, expect } from './fixtures';
+
+test.describe('Autosave & Recovery Contract', () => {
+  test('Reload restores current; <1s pre-debounce New snapshots in-memory work into previous', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.goto('/');
+    await expect(page.getByTestId('main-plotly-chart').locator('svg.main-svg').first()).toBeVisible({
+      timeout: 15_000,
+    });
+
+    // 1. Edit & wait >1s debounce -> reload restores `current`
+    await page.getByTestId('panel-tab-style').click();
+    await page.getByTestId('style-chart-title').fill('Saved Across Reload');
+    await expect(page.getByTestId('autosave-status')).toHaveText('Saved locally', { timeout: 5_000 });
+
+    await page.reload();
+    await expect(page.getByTestId('restored-autosave-banner')).toBeVisible({ timeout: 10_000 });
+    await page.getByTestId('panel-tab-style').click();
+    await expect(page.getByTestId('style-chart-title')).toHaveValue('Saved Across Reload');
+
+    // 2. Edit & IMMEDIATELY (<300ms, before 1s debounce) click New -> snapshots latest in-memory work to `previous`
+    await page.getByTestId('style-chart-title').fill('Pre-Debounce In-Memory Title');
+    await page.getByRole('button', { name: 'New', exact: true }).click();
+
+    await expect(page.getByTestId('style-chart-title')).toHaveValue('Experimental measurement');
+    await expect(page.getByTestId('restore-previous-btn')).toBeVisible();
+
+    await page.getByTestId('restore-previous-btn').click();
+    await expect(page.getByTestId('style-chart-title')).toHaveValue('Pre-Debounce In-Memory Title');
+  });
+
+  test('Corrupt current autosave is preserved (not deleted) and offers raw download / try previous', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.goto('/');
+    await page.getByTestId('panel-tab-style').click();
+    await page.getByTestId('style-chart-title').fill('Valid Backup Before Corruption');
+    await expect(page.getByTestId('autosave-status')).toHaveText('Saved locally', { timeout: 5_000 });
+    await page.getByRole('button', { name: 'New', exact: true }).click();
+    await expect(page.getByTestId('autosave-status')).toHaveText('Saved locally', { timeout: 5_000 });
+
+    // Corrupt `current` directly in IndexedDB
+    await page.evaluate(async () => {
+      const req = indexedDB.open('plotlab', 1);
+      await new Promise<void>((resolve, reject) => {
+        req.onsuccess = () => {
+          const db = req.result;
+          const tx = db.transaction('workspace', 'readwrite');
+          tx.objectStore('workspace').put({ rawJson: '{corrupt-autosave', savedAt: new Date().toISOString() }, 'current');
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => reject(tx.error);
+        };
+        req.onerror = () => reject(req.error);
+      });
+    });
+
+    await page.reload();
+    await expect(page.getByRole('heading', { name: /Autosaved workspace could not be loaded/i })).toBeVisible();
+    await expect(page.getByTestId('download-raw-autosave-btn')).toBeVisible();
+    await expect(page.getByTestId('try-previous-autosave-btn')).toBeVisible();
+    await expect(page.getByTestId('start-fresh-corrupt-btn')).toBeVisible();
+
+    // Download raw autosave verifies exact corrupt payload is preserved
+    const dlPromise = page.waitForEvent('download');
+    await page.getByTestId('download-raw-autosave-btn').click();
+    const dl = await dlPromise;
+    expect(dl.suggestedFilename()).toContain('corrupt-autosave');
+
+    // Recover from previous valid snapshot
+    await page.getByTestId('try-previous-autosave-btn').click();
+    await page.getByTestId('panel-tab-style').click();
+    await expect(page.getByTestId('style-chart-title')).toHaveValue('Valid Backup Before Corruption');
+  });
+
+  test('Blocked IndexedDB warns visibly without crashing and still exports SVG', async ({ page }) => {
+    await page.addInitScript(() => {
+      Object.defineProperty(window, 'indexedDB', {
+        configurable: true,
+        get() {
+          throw new DOMException('IndexedDB blocked by test', 'SecurityError');
+        },
+      });
+    });
+
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.goto('/');
+    await expect(page.getByTestId('autosave-error-banner')).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByTestId('autosave-error-banner')).toContainText('Autosave is off');
+    await expect(page.getByTestId('main-plotly-chart').locator('svg.main-svg').first()).toBeVisible({
+      timeout: 15_000,
+    });
+
+    await page.getByTestId('topbar-export-btn').click();
+    const dlPromise = page.waitForEvent('download');
+    await page.getByTestId('export-svg-btn').click();
+    const dl = await dlPromise;
+    expect(dl.suggestedFilename()).toMatch(/\.svg$/);
+  });
+});

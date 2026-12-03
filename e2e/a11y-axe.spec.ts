@@ -33,12 +33,14 @@ for (const vp of [
     // 1. Fresh workspace (dark theme)
     await expectNoSeriousAxe(page, `${vp.name} fresh dark`);
 
-    // 2. Toggle to light theme and re-check
+    // 2. Toggle to light theme and wait for CSS color transition to finish
     await page.getByTestId('ui-theme-toggle').click();
+    await page.waitForTimeout(250);
     await expectNoSeriousAxe(page, `${vp.name} fresh light`);
 
     // Toggle back to dark for remaining checks
     await page.getByTestId('ui-theme-toggle').click();
+    await page.waitForTimeout(250);
 
     // 3. Export dialog
     await page.getByTestId('topbar-export-btn').click();
