@@ -46,12 +46,25 @@ export function App() {
     void initializeApp();
 
     const onVisibilityOrHide = () => {
-      if (document.visibilityState === 'hidden' && usePlotLabStore.getState().autosaveStatus === 'saving') {
+      const st = usePlotLabStore.getState();
+      if (
+        document.visibilityState === 'hidden' &&
+        st.initialized &&
+        st.corruptAutosave === null &&
+        !st.autosavePaused &&
+        st.autosaveStatus === 'saving'
+      ) {
         void flushAutosaveNow();
       }
     };
     const onPageHide = () => {
-      if (usePlotLabStore.getState().autosaveStatus === 'saving') {
+      const st = usePlotLabStore.getState();
+      if (
+        st.initialized &&
+        st.corruptAutosave === null &&
+        !st.autosavePaused &&
+        st.autosaveStatus === 'saving'
+      ) {
         void flushAutosaveNow();
       }
     };

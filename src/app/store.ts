@@ -165,6 +165,7 @@ export interface PlotLabStoreState {
   previousAvailable: boolean;
   pendingReplacement: PendingReplacement | null;
   toast: ToastNotice | null;
+  initialized: boolean;
 
   initializeApp: () => Promise<void>;
   setUiTheme: (theme: UiTheme) => void;
@@ -206,16 +207,24 @@ export interface PlotLabStoreState {
 }
 
 let autosaveTimer: number | null = null;
+let initPromise: Promise<void> | null = null;
 let toastCounter = 0;
 let activeCoalesceKey: string | null = null;
 
-function scheduleAutosave(get: () => PlotLabStoreState, set: (partial: Partial<PlotLabStoreState>) => void) {
+function clearPendingAutosaveTimer(): void {
   if (autosaveTimer !== null && typeof window !== 'undefined') {
     window.clearTimeout(autosaveTimer);
   }
+  autosaveTimer = null;
+}
+
+function scheduleAutosave(get: () => PlotLabStoreState, set: (partial: Partial<PlotLabStoreState>) => void) {
+  clearPendingAutosaveTimer();
   if (typeof window === 'undefined') return;
-  if (get().autosavePaused || get().autosaveStatus === 'paused') return;
+  const st = get();
+  if (st.autosavePaused || st.autosaveStatus === 'paused' || st.corruptAutosave !== null) return;
   autosaveTimer = window.setTimeout(() => {
+    autosaveTimer = null;
     void get().flushAutosaveNow();
   }, 1000);
   set({ autosaveStatus: 'saving' });
@@ -249,74 +258,104 @@ export const usePlotLabStore = create<PlotLabStoreState>((set, get) => ({
   previousAvailable: false,
   pendingReplacement: null,
   toast: null,
+  initialized: false,
 
   initializeApp: async () => {
-    // S8 persistent storage request (best-effort)
-    void requestPersistentStorage();
+    if (initPromise) {
+      return initPromise;
+    }
 
-    // S3 single-writer Web Lock + BroadcastChannel fallback
-    if (typeof navigator !== 'undefined' && 'locks' in navigator && typeof navigator.locks.request === 'function') {
-      void navigator.locks.request(
-        'plotlab-autosave',
-        { ifAvailable: true },
-        (lock) =>
-          new Promise<void>((resolve) => {
-            if (!lock) {
+    initPromise = (async () => {
+      try {
+        // S8 persistent storage request (best-effort)
+        void requestPersistentStorage();
+
+        // S3 single-writer Web Lock + BroadcastChannel fallback
+        let lockDecision: Promise<void> = Promise.resolve();
+        if (
+          typeof navigator !== 'undefined' &&
+          'locks' in navigator &&
+          typeof navigator.locks.request === 'function'
+        ) {
+          lockDecision = new Promise<void>((resolveDecision) => {
+            void navigator.locks.request(
+              'plotlab-autosave',
+              { ifAvailable: true },
+              (lock) =>
+                new Promise<void>((releaseLock) => {
+                  if (!lock) {
+                    clearPendingAutosaveTimer();
+                    set({
+                      autosavePaused: true,
+                      autosaveStatus: 'paused',
+                      multiTabWarning: 'Open in another tab — autosave paused here to prevent conflicts.',
+                    });
+                    resolveDecision();
+                    releaseLock();
+                    return;
+                  }
+                  resolveDecision();
+                  // Hold lock until tab unloads
+                  window.addEventListener('pagehide', () => releaseLock(), { once: true });
+                }),
+            );
+          });
+        } else if (typeof BroadcastChannel !== 'undefined') {
+          const ch = new BroadcastChannel('plotlab-tabs');
+          ch.postMessage({ type: 'hello' });
+          ch.onmessage = (ev) => {
+            if (ev.data?.type === 'hello') {
               set({
-                autosavePaused: true,
-                autosaveStatus: 'paused',
-                multiTabWarning: 'Open in another tab — autosave paused here to prevent conflicts.',
+                multiTabWarning: `Another ${APP_NAME} tab is open; save ${PROJECT_FILE_EXTENSION} to avoid overwriting autosave.`,
               });
-              resolve();
-              return;
             }
-            // Hold lock until tab unloads
-            window.addEventListener('pagehide', () => resolve(), { once: true });
-          }),
-      );
-    } else if (typeof BroadcastChannel !== 'undefined') {
-      const ch = new BroadcastChannel('plotlab-tabs');
-      ch.postMessage({ type: 'hello' });
-      ch.onmessage = (ev) => {
-        if (ev.data?.type === 'hello') {
+          };
+        }
+
+        await lockDecision;
+
+        const prevExists = await hasPreviousWorkspace();
+        set({ previousAvailable: prevExists });
+
+        const loaded = await loadWorkspaceKey('current');
+        if (loaded.kind === 'ok') {
+          clearPendingAutosaveTimer();
           set({
-            multiTabWarning: `Another ${APP_NAME} tab is open; save ${PROJECT_FILE_EXTENSION} to avoid overwriting autosave.`,
+            project: loaded.project,
+            derived: computeDerived(loaded.project),
+            past: [],
+            future: [],
+            hasUserModified: false,
+            activeSeriesId: loaded.project.series[0]?.id ?? '',
+            activeTableId: loaded.project.tables[0]?.id ?? '',
+            restoredNotice: { savedAt: loaded.savedAt },
+            autosaveStatus:
+              get().autosavePaused || get().autosaveStatus === 'paused' ? 'paused' : 'saved',
+            lastSavedAt: loaded.savedAt,
+          });
+        } else if (loaded.kind === 'corrupt') {
+          clearPendingAutosaveTimer();
+          set({
+            corruptAutosave: {
+              rawText: loaded.rawText,
+              savedAt: loaded.savedAt,
+              message: loaded.message,
+            },
+            autosaveStatus:
+              get().autosavePaused || get().autosaveStatus === 'paused' ? 'paused' : 'idle',
+          });
+        } else if (loaded.kind === 'unavailable') {
+          set({
+            autosaveStatus: 'error',
+            autosaveError: loaded.message,
           });
         }
-      };
-    }
+      } finally {
+        set({ initialized: true });
+      }
+    })();
 
-    const prevExists = await hasPreviousWorkspace();
-    set({ previousAvailable: prevExists });
-
-    const loaded = await loadWorkspaceKey('current');
-    if (loaded.kind === 'ok') {
-      set({
-        project: loaded.project,
-        derived: computeDerived(loaded.project),
-        past: [],
-        future: [],
-        hasUserModified: false,
-        activeSeriesId: loaded.project.series[0]?.id ?? '',
-        activeTableId: loaded.project.tables[0]?.id ?? '',
-        restoredNotice: { savedAt: loaded.savedAt },
-        autosaveStatus: get().autosavePaused || get().autosaveStatus === 'paused' ? 'paused' : 'saved',
-        lastSavedAt: loaded.savedAt,
-      });
-    } else if (loaded.kind === 'corrupt') {
-      set({
-        corruptAutosave: {
-          rawText: loaded.rawText,
-          savedAt: loaded.savedAt,
-          message: loaded.message,
-        },
-      });
-    } else if (loaded.kind === 'unavailable') {
-      set({
-        autosaveStatus: 'error',
-        autosaveError: loaded.message,
-      });
-    }
+    return initPromise;
   },
 
   setUiTheme: (theme) => {
@@ -444,7 +483,27 @@ export const usePlotLabStore = create<PlotLabStoreState>((set, get) => ({
 
   replaceWorkspaceSafely: async (label, buildNext, forceEvenIfSnapshotFails = false) => {
     activeCoalesceKey = null;
+    clearPendingAutosaveTimer();
+    const initial = get();
+    if (initial.corruptAutosave !== null) {
+      return;
+    }
+    if (!initial.autosavePaused && initial.autosaveStatus !== 'paused') {
+      set({ autosaveStatus: 'saving' });
+    }
+
+    if (initPromise) {
+      await initPromise;
+    }
+
     const state = get();
+    if (state.corruptAutosave !== null) {
+      if (!state.autosavePaused && state.autosaveStatus === 'saving') {
+        set({ autosaveStatus: 'idle' });
+      }
+      return;
+    }
+
     if (state.autosavePaused || state.autosaveStatus === 'paused') {
       const nextProj = buildNext();
       state.commitProjectChange(() => nextProj);
@@ -495,11 +554,46 @@ export const usePlotLabStore = create<PlotLabStoreState>((set, get) => ({
   },
 
   restorePreviousWorkspace: async () => {
+    activeCoalesceKey = null;
+    clearPendingAutosaveTimer();
+    const initial = get();
+    if (initial.corruptAutosave !== null) {
+      return;
+    }
+    const prevStatus = initial.autosaveStatus;
+    if (!initial.autosavePaused && prevStatus !== 'paused') {
+      set({ autosaveStatus: 'saving' });
+    }
+
+    if (initPromise) {
+      await initPromise;
+    }
+
     const state = get();
+    if (state.corruptAutosave !== null) {
+      if (!state.autosavePaused && state.autosaveStatus === 'saving') {
+        set({ autosaveStatus: 'idle' });
+      }
+      return;
+    }
+
     const res = await loadWorkspaceKey('previous');
     if (res.kind !== 'ok') {
       get().showToast('error', 'No valid previous workspace snapshot is stored.');
-      set({ previousAvailable: false });
+      const isPaused = state.autosavePaused || state.autosaveStatus === 'paused';
+      set({
+        previousAvailable: false,
+        autosaveStatus: isPaused
+          ? 'paused'
+          : prevStatus === 'saving'
+            ? 'saving'
+            : state.lastSavedAt
+              ? 'saved'
+              : 'idle',
+      });
+      if (!isPaused && prevStatus === 'saving') {
+        scheduleAutosave(get, set);
+      }
       return;
     }
     if (state.autosavePaused || state.autosaveStatus === 'paused') {
@@ -519,6 +613,7 @@ export const usePlotLabStore = create<PlotLabStoreState>((set, get) => ({
       return;
     }
     state.commitProjectChange(() => res.project);
+    set({ restoredNotice: null });
     await get().flushAutosaveNow();
     get().showToast('success', 'Restored previous workspace.');
   },
@@ -537,7 +632,10 @@ export const usePlotLabStore = create<PlotLabStoreState>((set, get) => ({
   },
 
   clearAllAutosaveData: async () => {
+    activeCoalesceKey = null;
+    clearPendingAutosaveTimer();
     const res = await clearStoredWorkspaces();
+    clearPendingAutosaveTimer();
     if (!res.ok) {
       set({ autosaveStatus: 'error', autosaveError: res.reason });
       get().showToast('error', `Could not clear browser storage: ${res.reason}`);
@@ -553,7 +651,8 @@ export const usePlotLabStore = create<PlotLabStoreState>((set, get) => ({
       previousAvailable: false,
       restoredNotice: null,
       lastSavedAt: null,
-      autosaveStatus: 'idle',
+      autosaveStatus:
+        get().autosavePaused || get().autosaveStatus === 'paused' ? 'paused' : 'idle',
       autosaveError: null,
       modal: null,
     });
@@ -720,19 +819,34 @@ export const usePlotLabStore = create<PlotLabStoreState>((set, get) => ({
   },
 
   flushAutosaveNow: async () => {
-    if (autosaveTimer !== null && typeof window !== 'undefined') {
-      window.clearTimeout(autosaveTimer);
-      autosaveTimer = null;
+    clearPendingAutosaveTimer();
+    if (initPromise) {
+      await initPromise;
     }
     const state = get();
     if (state.autosavePaused || state.autosaveStatus === 'paused' || state.corruptAutosave !== null) return;
-    const res = await saveWorkspaceKey('current', state.project);
+
+    const projectToSave = state.project;
+    set({ autosaveStatus: 'saving' });
+
+    const res = await saveWorkspaceKey('current', projectToSave);
+    const latest = get();
+    if (latest.autosavePaused || latest.autosaveStatus === 'paused' || latest.corruptAutosave !== null) {
+      return;
+    }
+
     if (res.ok) {
-      set({
-        autosaveStatus: 'saved',
-        autosaveError: null,
-        lastSavedAt: res.savedAt,
-      });
+      if (latest.project === projectToSave && autosaveTimer === null) {
+        set({
+          autosaveStatus: 'saved',
+          autosaveError: null,
+          lastSavedAt: res.savedAt,
+        });
+      } else if (autosaveTimer === null) {
+        scheduleAutosave(get, set);
+      } else {
+        set({ autosaveStatus: 'saving' });
+      }
     } else {
       set({
         autosaveStatus: 'error',
@@ -741,3 +855,34 @@ export const usePlotLabStore = create<PlotLabStoreState>((set, get) => ({
     }
   },
 }));
+
+export function __resetStoreForTests(): void {
+  clearPendingAutosaveTimer();
+  initPromise = null;
+  activeCoalesceKey = null;
+  toastCounter = 0;
+  const resetProject = EXAMPLE_REGISTRY.calibration.buildProject();
+  usePlotLabStore.setState({
+    project: resetProject,
+    derived: computeDerived(resetProject),
+    past: [],
+    future: [],
+    hasUserModified: false,
+    initialized: false,
+    activeTab: 'fit',
+    activeSeriesId: resetProject.series[0]?.id ?? '',
+    activeTableId: resetProject.tables[0]?.id ?? '',
+    drawerOpen: true,
+    modal: null,
+    autosaveStatus: 'idle',
+    autosavePaused: false,
+    autosaveError: null,
+    lastSavedAt: null,
+    multiTabWarning: null,
+    restoredNotice: null,
+    corruptAutosave: null,
+    previousAvailable: false,
+    pendingReplacement: null,
+    toast: null,
+  });
+}

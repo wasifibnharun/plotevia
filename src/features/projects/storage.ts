@@ -27,6 +27,16 @@ export type WriteWorkspaceResult =
   | { ok: false; reason: string };
 
 let dbPromise: Promise<IDBPDatabase> | null = null;
+let writeQueue: Promise<void> = Promise.resolve();
+
+function enqueueWrite<T>(fn: () => Promise<T>): Promise<T> {
+  const run = writeQueue.then(fn, fn);
+  writeQueue = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
 
 function getDb(): Promise<IDBPDatabase> {
   if (typeof indexedDB === 'undefined') {
@@ -109,15 +119,17 @@ export async function saveWorkspaceKey(
   key: 'current' | 'previous',
   project: PlotLabProject,
 ): Promise<WriteWorkspaceResult> {
-  try {
-    const rawJson = serializeProject(project);
-    const savedAt = new Date().toISOString();
-    const db = await getDb();
-    await db.put(STORE_NAME, { rawJson, savedAt } satisfies StoredWorkspaceRecord, key);
-    return { ok: true, savedAt };
-  } catch (err) {
-    return { ok: false, reason: formatStorageError(err) };
-  }
+  return enqueueWrite(async () => {
+    try {
+      const rawJson = serializeProject(project);
+      const savedAt = new Date().toISOString();
+      const db = await getDb();
+      await db.put(STORE_NAME, { rawJson, savedAt } satisfies StoredWorkspaceRecord, key);
+      return { ok: true, savedAt };
+    } catch (err) {
+      return { ok: false, reason: formatStorageError(err) };
+    }
+  });
 }
 
 export async function hasPreviousWorkspace(): Promise<boolean> {
@@ -126,28 +138,32 @@ export async function hasPreviousWorkspace(): Promise<boolean> {
 }
 
 export async function clearStoredWorkspaces(): Promise<WriteWorkspaceResult> {
-  try {
-    const db = await getDb();
-    const tx = db.transaction(STORE_NAME, 'readwrite');
-    await Promise.all([
-      tx.store.delete(KEY_CURRENT),
-      tx.store.delete(KEY_PREVIOUS),
-      tx.done,
-    ]);
-    return { ok: true, savedAt: new Date().toISOString() };
-  } catch (err) {
-    return { ok: false, reason: formatStorageError(err) };
-  }
+  return enqueueWrite(async () => {
+    try {
+      const db = await getDb();
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      await Promise.all([
+        tx.store.delete(KEY_CURRENT),
+        tx.store.delete(KEY_PREVIOUS),
+        tx.done,
+      ]);
+      return { ok: true, savedAt: new Date().toISOString() };
+    } catch (err) {
+      return { ok: false, reason: formatStorageError(err) };
+    }
+  });
 }
 
 export async function deleteCurrentWorkspaceOnly(): Promise<WriteWorkspaceResult> {
-  try {
-    const db = await getDb();
-    await db.delete(STORE_NAME, KEY_CURRENT);
-    return { ok: true, savedAt: new Date().toISOString() };
-  } catch (err) {
-    return { ok: false, reason: formatStorageError(err) };
-  }
+  return enqueueWrite(async () => {
+    try {
+      const db = await getDb();
+      await db.delete(STORE_NAME, KEY_CURRENT);
+      return { ok: true, savedAt: new Date().toISOString() };
+    } catch (err) {
+      return { ok: false, reason: formatStorageError(err) };
+    }
+  });
 }
 
 export async function requestPersistentStorage(): Promise<boolean> {
