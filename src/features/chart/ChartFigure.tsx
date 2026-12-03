@@ -86,7 +86,7 @@ export function ChartFigure() {
           <button
             type="button"
             onClick={() => chartRef.current?.zoomBy(0.75)}
-            className="inline-flex min-h-[36px] min-w-[36px] items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--accent)]"
+            className="inline-flex min-h-[44px] min-w-[44px] lg:min-h-[36px] lg:min-w-[36px] items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--accent)]"
           >
             <ZoomIn className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Zoom in</span>
@@ -94,7 +94,7 @@ export function ChartFigure() {
           <button
             type="button"
             onClick={() => chartRef.current?.zoomBy(1.33)}
-            className="inline-flex min-h-[36px] min-w-[36px] items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--accent)]"
+            className="inline-flex min-h-[44px] min-w-[44px] lg:min-h-[36px] lg:min-w-[36px] items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--accent)]"
           >
             <ZoomOut className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Zoom out</span>
@@ -102,7 +102,7 @@ export function ChartFigure() {
           <button
             type="button"
             onClick={resetChartRanges}
-            className="inline-flex min-h-[36px] min-w-[36px] items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--accent)]"
+            className="inline-flex min-h-[44px] min-w-[44px] lg:min-h-[36px] lg:min-w-[36px] items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--accent)]"
           >
             <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Auto range</span>
@@ -110,7 +110,7 @@ export function ChartFigure() {
           <button
             type="button"
             onClick={() => setModal('export')}
-            className="inline-flex min-h-[36px] min-w-[36px] items-center gap-1.5 rounded-md bg-[var(--accent)] px-2.5 py-1.5 text-xs font-semibold text-[var(--accent-fg)]"
+            className="inline-flex min-h-[44px] min-w-[44px] lg:min-h-[36px] lg:min-w-[36px] items-center gap-1.5 rounded-md bg-[var(--accent)] px-2.5 py-1.5 text-xs font-semibold text-[var(--accent-fg)]"
           >
             <Download className="h-3.5 w-3.5" aria-hidden="true" />
             <span>Export</span>

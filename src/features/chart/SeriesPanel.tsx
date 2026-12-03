@@ -14,6 +14,7 @@ export function SeriesPanel() {
   const activeSeriesId = usePlotLabStore((s) => s.activeSeriesId);
   const setActiveSeriesId = usePlotLabStore((s) => s.setActiveSeriesId);
   const commitProjectChange = usePlotLabStore((s) => s.commitProjectChange);
+  const clearCoalesceKey = usePlotLabStore((s) => s.clearCoalesceKey);
   const addSeriesFromTable = usePlotLabStore((s) => s.addSeriesFromTable);
   const removeSeries = usePlotLabStore((s) => s.removeSeries);
 
@@ -25,11 +26,18 @@ export function SeriesPanel() {
         ? PRESENTATION_PALETTE
         : LAB_PAPER_PALETTE;
 
-  const updateSeries = (id: string, fn: (s: (typeof project.series)[number]) => (typeof project.series)[number]) => {
-    commitProjectChange((prev) => ({
-      ...prev,
-      series: prev.series.map((item) => (item.id === id ? fn(item) : item)),
-    }));
+  const updateSeries = (
+    id: string,
+    fn: (s: (typeof project.series)[number]) => (typeof project.series)[number],
+    coalesceKey?: string,
+  ) => {
+    commitProjectChange(
+      (prev) => ({
+        ...prev,
+        series: prev.series.map((item) => (item.id === id ? fn(item) : item)),
+      }),
+      coalesceKey ? { coalesceKey } : undefined,
+    );
   };
 
   const activeTable =
@@ -116,8 +124,13 @@ export function SeriesPanel() {
               value={series.name}
               onChange={(e) => {
                 const val = e.target.value;
-                updateSeries(series.id, (cur) => ({ ...cur, name: val || 'Series' }));
+                updateSeries(
+                  series.id,
+                  (cur) => ({ ...cur, name: val || 'Series' }),
+                  `series-name:${series.id}`,
+                );
               }}
+              onBlur={clearCoalesceKey}
               className="mt-1 min-h-[38px] w-full rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-2.5 text-sm"
             />
           </div>

@@ -9,6 +9,7 @@ import {
   X,
 } from 'lucide-react';
 import { usePlotLabStore } from '../../app/store';
+import { useDialogFocus } from '../../hooks/useDialogFocus';
 import { APP_IDENTIFIER, APP_VERSION, SCHEMA_VERSION } from '../../config/brand';
 import {
   LAB_PAPER_PALETTE,
@@ -75,10 +76,12 @@ export function ImportWizard() {
   const abortRef = useRef<AbortController | null>(null);
   const xlsxFileRef = useRef<File | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
 
+  useDialogFocus(dialogRef, closeBtnRef);
+
   useEffect(() => {
-    closeBtnRef.current?.focus();
     return () => {
       abortRef.current?.abort();
     };
@@ -389,6 +392,8 @@ export function ImportWizard() {
 
   return (
     <div
+      ref={dialogRef}
+      tabIndex={-1}
       role="dialog"
       aria-modal="true"
       aria-labelledby="import-dialog-title"

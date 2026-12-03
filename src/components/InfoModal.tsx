@@ -1,6 +1,7 @@
-import { useEffect, useRef } from 'react';
+import { useRef } from 'react';
 import { X } from 'lucide-react';
 import { usePlotLabStore, type ModalKind } from '../app/store';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 import {
   APP_NAME,
   APP_TAGLINE,
@@ -13,11 +14,10 @@ import {
 
 export function InfoModal({ kind }: { kind: Extract<ModalKind, 'about' | 'privacy' | 'help' | 'license'> }) {
   const setModal = usePlotLabStore((s) => s.setModal);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
 
-  useEffect(() => {
-    closeBtnRef.current?.focus();
-  }, []);
+  useDialogFocus(dialogRef, closeBtnRef);
 
   const titles = {
     about: `About ${APP_NAME}`,
@@ -28,6 +28,8 @@ export function InfoModal({ kind }: { kind: Extract<ModalKind, 'about' | 'privac
 
   return (
     <div
+      ref={dialogRef}
+      tabIndex={-1}
       role="dialog"
       aria-modal="true"
       aria-labelledby="info-dialog-title"
@@ -116,6 +118,27 @@ export function InfoModal({ kind }: { kind: Extract<ModalKind, 'about' | 'privac
                 <li>Papa Parse (MIT), read-excel-file (MIT)</li>
                 <li>Zustand (MIT), Zod (MIT), idb (ISC), Lucide Icons (ISC), TanStack Virtual (MIT)</li>
               </ul>
+              <p className="text-xs">
+                Full license texts and bundled third-party notices are distributed with the app:{' '}
+                <a
+                  href="/LICENSE.txt"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-medium text-[var(--accent)] underline underline-offset-2"
+                >
+                  LICENSE.txt
+                </a>{' '}
+                and{' '}
+                <a
+                  href="/THIRD_PARTY_NOTICES.txt"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-medium text-[var(--accent)] underline underline-offset-2"
+                >
+                  THIRD_PARTY_NOTICES.txt
+                </a>
+                .
+              </p>
             </>
           )}
         </div>

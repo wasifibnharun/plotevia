@@ -25,7 +25,11 @@ test('Journey B: Import journey-b.csv (6 used, 3 excluded), edit axes/style, sor
 
   // Now upload tests/fixtures/journey-b.csv
   const fixturePath = join(process.cwd(), 'tests', 'fixtures', 'journey-b.csv');
-  await page.getByTestId('import-file-input').setInputFiles(fixturePath);
+  await page.getByTestId('import-file-input').setInputFiles({
+    name: 'journey-b.csv',
+    mimeType: 'text/csv',
+    buffer: readFileSync(fixturePath),
+  });
 
   await expect(page.getByTestId('import-used-count')).toContainText('6 valid rows');
   await expect(page.getByTestId('import-excluded-count')).toContainText('3 excluded rows');

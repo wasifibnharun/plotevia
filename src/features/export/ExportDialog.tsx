@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Download, FileSpreadsheet, FileText, Image as ImageIcon, X } from 'lucide-react';
 import { usePlotLabStore } from '../../app/store';
+import { useDialogFocus } from '../../hooks/useDialogFocus';
 import {
   buildAnalysisSummaryJson,
   exportLongFormatCsv,
@@ -45,12 +46,11 @@ export function ExportDialog() {
 
   const [includeExcludedCsv, setIncludeExcludedCsv] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
   const isWide = useMediaQuery('(min-width: 640px)');
 
-  useEffect(() => {
-    closeBtnRef.current?.focus();
-  }, []);
+  useDialogFocus(dialogRef, closeBtnRef);
 
   const exp = project.export;
   const clampedWidth = Math.min(MAX_EXPORT_SVG_DIM, Math.max(MIN_EXPORT_DIM, exp.width));
@@ -168,6 +168,8 @@ export function ExportDialog() {
 
   return (
     <div
+      ref={dialogRef}
+      tabIndex={-1}
       role="dialog"
       aria-modal="true"
       aria-labelledby="export-dialog-title"

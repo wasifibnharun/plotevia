@@ -178,7 +178,11 @@ export interface PlotLabStoreState {
   dismissToast: () => void;
   dismissRestoredNotice: () => void;
 
-  commitProjectChange: (updater: (prev: PlotLabProject) => PlotLabProject) => void;
+  commitProjectChange: (
+    updater: (prev: PlotLabProject) => PlotLabProject,
+    options?: { coalesceKey?: string },
+  ) => void;
+  clearCoalesceKey: () => void;
   undo: () => void;
   redo: () => void;
 
@@ -203,6 +207,7 @@ export interface PlotLabStoreState {
 
 let autosaveTimer: number | null = null;
 let toastCounter = 0;
+let activeCoalesceKey: string | null = null;
 
 function scheduleAutosave(get: () => PlotLabStoreState, set: (partial: Partial<PlotLabStoreState>) => void) {
   if (autosaveTimer !== null && typeof window !== 'undefined') {
@@ -342,7 +347,11 @@ export const usePlotLabStore = create<PlotLabStoreState>((set, get) => ({
   dismissToast: () => set({ toast: null }),
   dismissRestoredNotice: () => set({ restoredNotice: null }),
 
-  commitProjectChange: (updater) => {
+  clearCoalesceKey: () => {
+    activeCoalesceKey = null;
+  },
+
+  commitProjectChange: (updater, options) => {
     const state = get();
     const prev = state.project;
     const rawNext = updater(prev);
@@ -354,10 +363,15 @@ export const usePlotLabStore = create<PlotLabStoreState>((set, get) => ({
       candidate,
       computeDerived(candidate),
     );
-    const nextPast = [...state.past, prev];
+    const shouldCoalesce =
+      Boolean(options?.coalesceKey) &&
+      options?.coalesceKey === activeCoalesceKey &&
+      state.past.length > 0;
+    const nextPast = shouldCoalesce ? state.past : [...state.past, prev];
     if (nextPast.length > MAX_UNDO_STEPS) {
       nextPast.shift();
     }
+    activeCoalesceKey = options?.coalesceKey ?? null;
 
     const activeSeriesExists = next.series.some((s) => s.id === state.activeSeriesId);
     const activeTableExists = next.tables.some((t) => t.id === state.activeTableId);
@@ -383,6 +397,7 @@ export const usePlotLabStore = create<PlotLabStoreState>((set, get) => ({
   },
 
   undo: () => {
+    activeCoalesceKey = null;
     const state = get();
     if (state.past.length === 0) return;
     const previous = state.past[state.past.length - 1]!;
@@ -405,6 +420,7 @@ export const usePlotLabStore = create<PlotLabStoreState>((set, get) => ({
   },
 
   redo: () => {
+    activeCoalesceKey = null;
     const state = get();
     if (state.future.length === 0) return;
     const next = state.future[0]!;
@@ -427,6 +443,7 @@ export const usePlotLabStore = create<PlotLabStoreState>((set, get) => ({
   },
 
   replaceWorkspaceSafely: async (label, buildNext, forceEvenIfSnapshotFails = false) => {
+    activeCoalesceKey = null;
     const state = get();
     if (state.autosavePaused || state.autosaveStatus === 'paused') {
       const nextProj = buildNext();

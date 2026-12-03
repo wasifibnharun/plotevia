@@ -29,6 +29,7 @@ export function TopBar() {
   const autosaveStatus = usePlotLabStore((s) => s.autosaveStatus);
 
   const commitProjectChange = usePlotLabStore((s) => s.commitProjectChange);
+  const clearCoalesceKey = usePlotLabStore((s) => s.clearCoalesceKey);
   const undo = usePlotLabStore((s) => s.undo);
   const redo = usePlotLabStore((s) => s.redo);
   const toggleUiTheme = usePlotLabStore((s) => s.toggleUiTheme);
@@ -99,11 +100,15 @@ export function TopBar() {
           maxLength={160}
           onChange={(e) => {
             const val = e.target.value;
-            commitProjectChange((prev) => ({
-              ...prev,
-              name: val || 'Untitled experiment',
-            }));
+            commitProjectChange(
+              (prev) => ({
+                ...prev,
+                name: val || 'Untitled experiment',
+              }),
+              { coalesceKey: 'project-name' },
+            );
           }}
+          onBlur={clearCoalesceKey}
           className="min-h-[38px] w-36 rounded-lg border border-transparent bg-[var(--bg-surface-2)] px-2.5 text-sm font-medium text-[var(--text-primary)] hover:border-[var(--border-subtle)] focus:border-[var(--accent)] sm:w-56"
         />
 
@@ -130,7 +135,7 @@ export function TopBar() {
           title="Undo (Ctrl+Z)"
           disabled={pastCount === 0}
           onClick={undo}
-          className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-xs font-medium disabled:opacity-40 hover:border-[var(--accent)]"
+          className="inline-flex min-h-[44px] min-w-[44px] sm:min-h-[40px] sm:min-w-[40px] items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-xs font-medium disabled:opacity-40 hover:border-[var(--accent)]"
         >
           <Undo2 className="h-4 w-4" aria-hidden="true" />
         </button>
@@ -140,7 +145,7 @@ export function TopBar() {
           title="Redo (Ctrl+Y)"
           disabled={futureCount === 0}
           onClick={redo}
-          className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-xs font-medium disabled:opacity-40 hover:border-[var(--accent)]"
+          className="inline-flex min-h-[44px] min-w-[44px] sm:min-h-[40px] sm:min-w-[40px] items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-xs font-medium disabled:opacity-40 hover:border-[var(--accent)]"
         >
           <Redo2 className="h-4 w-4" aria-hidden="true" />
         </button>
@@ -150,7 +155,7 @@ export function TopBar() {
           aria-label="Import"
           title="Import data"
           onClick={() => setModal('import')}
-          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-xs font-medium hover:border-[var(--accent)]"
+          className="inline-flex min-h-[44px] min-w-[44px] sm:min-h-[40px] sm:min-w-[40px] items-center justify-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-xs font-medium hover:border-[var(--accent)]"
         >
           <Upload className="h-4 w-4" aria-hidden="true" />
           <span className="hidden sm:inline">Import</span>
@@ -161,7 +166,7 @@ export function TopBar() {
           aria-label="New"
           title="New blank project"
           onClick={() => void startBlank()}
-          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-xs font-medium hover:border-[var(--accent)]"
+          className="inline-flex min-h-[44px] min-w-[44px] sm:min-h-[40px] sm:min-w-[40px] items-center justify-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-xs font-medium hover:border-[var(--accent)]"
         >
           <FilePlus2 className="h-4 w-4" aria-hidden="true" />
           <span className="hidden lg:inline">New</span>
@@ -181,7 +186,7 @@ export function TopBar() {
           aria-label="Open"
           title={`Open ${PROJECT_FILE_EXTENSION} or legacy ${LEGACY_PROJECT_FILE_EXTENSION} project`}
           onClick={() => fileInputRef.current?.click()}
-          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-xs font-medium hover:border-[var(--accent)]"
+          className="inline-flex min-h-[44px] min-w-[44px] sm:min-h-[40px] sm:min-w-[40px] items-center justify-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-xs font-medium hover:border-[var(--accent)]"
         >
           <FolderOpen className="h-4 w-4" aria-hidden="true" />
           <span className="hidden lg:inline">Open</span>
@@ -193,7 +198,7 @@ export function TopBar() {
           title={`Save ${PROJECT_FILE_EXTENSION} (Ctrl+S)`}
           data-testid="save-project-btn"
           onClick={handleSaveProject}
-          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-xs font-medium hover:border-[var(--accent)]"
+          className="inline-flex min-h-[44px] min-w-[44px] sm:min-h-[40px] sm:min-w-[40px] items-center justify-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-xs font-medium hover:border-[var(--accent)]"
         >
           <Save className="h-4 w-4" aria-hidden="true" />
           <span className="hidden lg:inline">Save</span>
@@ -205,7 +210,7 @@ export function TopBar() {
           title={uiTheme === 'dark' ? 'Switch to light UI' : 'Switch to dark UI'}
           data-testid="ui-theme-toggle"
           onClick={toggleUiTheme}
-          className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-xs font-medium hover:border-[var(--accent)]"
+          className="inline-flex min-h-[44px] min-w-[44px] sm:min-h-[40px] sm:min-w-[40px] items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface-2)] px-2.5 text-xs font-medium hover:border-[var(--accent)]"
         >
           {uiTheme === 'dark' ? (
             <Sun className="h-4 w-4" aria-hidden="true" />
@@ -218,7 +223,7 @@ export function TopBar() {
           type="button"
           data-testid="topbar-export-btn"
           onClick={() => setModal('export')}
-          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 text-xs font-semibold text-[var(--accent-fg)]"
+          className="inline-flex min-h-[44px] sm:min-h-[40px] items-center gap-1.5 rounded-lg bg-[var(--accent)] px-3 text-xs font-semibold text-[var(--accent-fg)]"
         >
           <Download className="h-4 w-4" aria-hidden="true" />
           <span>Export</span>
