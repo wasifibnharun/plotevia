@@ -14,6 +14,7 @@ import { computeSeriesFit, type FitResult } from '../domain/numerics';
 import type { ChartTheme, DataTable, PlotLabProject, SeriesConfig } from '../domain/project';
 import {
   checkProjectPointLimit,
+  validateLogAxisCompatibility,
   validateSeriesData,
   type ProjectPointLimitStatus,
   type SeriesValidationResult,
@@ -52,13 +53,61 @@ export function computeDerived(project: PlotLabProject): DerivedAnalysis {
   const fits = new Map<string, FitResult>();
 
   for (const s of project.series) {
-    const val = validateSeriesData(s, tableMap.get(s.tableId));
-    validations.set(s.id, val);
-    fits.set(s.id, computeSeriesFit(val.points, s.fit.kind));
+    validations.set(s.id, validateSeriesData(s, tableMap.get(s.tableId)));
   }
 
   const pointLimit = checkProjectPointLimit(project, validations);
+
+  for (const s of project.series) {
+    const val = validations.get(s.id)!;
+    if (pointLimit.exceedsLimit) {
+      fits.set(s.id, {
+        ok: false,
+        kind: s.fit.kind,
+        reason: s.fit.kind === 'none' ? 'none-selected' : 'point-limit-exceeded',
+        n: val.points.length,
+        distinctX: 0,
+        message: `Regression skipped: ${pointLimit.totalUsedPoints.toLocaleString()} plotted points exceed the ${pointLimit.limit.toLocaleString()}-point limit.`,
+      });
+    } else {
+      fits.set(s.id, computeSeriesFit(val.points, s.fit.kind));
+    }
+  }
+
   return { validations, fits, pointLimit };
+}
+
+function enforceLogAxisValidity(
+  project: PlotLabProject,
+  derived: DerivedAnalysis,
+): { project: PlotLabProject; derived: DerivedAnalysis; revertedAxes: Array<'X' | 'Y'> } {
+  const revertedAxes: Array<'X' | 'Y'> = [];
+  let nextChart = project.chart;
+
+  if (project.chart.x.scale === 'log') {
+    const xCheck = validateLogAxisCompatibility(project, derived.validations, 'x');
+    if (!xCheck.allowed) {
+      revertedAxes.push('X');
+      nextChart = { ...nextChart, x: { ...nextChart.x, scale: 'linear' } };
+    }
+  }
+  if (project.chart.y.scale === 'log') {
+    const yCheck = validateLogAxisCompatibility(project, derived.validations, 'y');
+    if (!yCheck.allowed) {
+      revertedAxes.push('Y');
+      nextChart = { ...nextChart, y: { ...nextChart.y, scale: 'linear' } };
+    }
+  }
+
+  if (revertedAxes.length === 0) {
+    return { project, derived, revertedAxes };
+  }
+  const fixedProj: PlotLabProject = { ...project, chart: nextChart };
+  return {
+    project: fixedProj,
+    derived: computeDerived(fixedProj),
+    revertedAxes,
+  };
 }
 
 function getInitialUiTheme(): UiTheme {
@@ -297,10 +346,14 @@ export const usePlotLabStore = create<PlotLabStoreState>((set, get) => ({
     const state = get();
     const prev = state.project;
     const rawNext = updater(prev);
-    const next: PlotLabProject = {
+    const candidate: PlotLabProject = {
       ...rawNext,
       updatedAt: new Date().toISOString(),
     };
+    const { project: next, derived, revertedAxes } = enforceLogAxisValidity(
+      candidate,
+      computeDerived(candidate),
+    );
     const nextPast = [...state.past, prev];
     if (nextPast.length > MAX_UNDO_STEPS) {
       nextPast.shift();
@@ -311,13 +364,20 @@ export const usePlotLabStore = create<PlotLabStoreState>((set, get) => ({
 
     set({
       project: next,
-      derived: computeDerived(next),
+      derived,
       past: nextPast,
       future: [],
       hasUserModified: true,
       activeSeriesId: activeSeriesExists ? state.activeSeriesId : (next.series[0]?.id ?? ''),
       activeTableId: activeTableExists ? state.activeTableId : (next.tables[0]?.id ?? ''),
     });
+
+    if (revertedAxes.length > 0) {
+      get().showToast(
+        'warning',
+        `Log ${revertedAxes.join(' & ')} scale reverted to linear because data contains values ≤ 0.`,
+      );
+    }
 
     scheduleAutosave(get, set);
   },

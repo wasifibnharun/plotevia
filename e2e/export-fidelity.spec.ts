@@ -84,4 +84,36 @@ test('Export Fidelity: Report 2x PNG = 1800x1200, >24 MP rejected, 120-char titl
   await page.getByRole('button', { name: '3×' }).click();
   await expect(page.getByTestId('png-limit-error')).toBeVisible();
   await expect(page.getByTestId('export-png-btn')).toBeDisabled();
+
+  // 5. P1-2: 120 uppercase W characters at Custom 300x300 must not clip horizontally in preview or SVG
+  await page.keyboard.press('Escape');
+  await page.getByTestId('panel-tab-style').click();
+  await page.getByTestId('style-chart-title').fill('W'.repeat(120));
+  await page.getByTestId('topbar-export-btn').click();
+  await page.getByLabel('Width (px)').fill('300');
+  await page.getByLabel('Height (px)').fill('300');
+  await page.getByRole('button', { name: '1×' }).click();
+  await expect(page.getByTestId('export-preview-chart').locator('svg.main-svg').first()).toBeVisible({
+    timeout: 15_000,
+  });
+
+  const clipCheck = await page.evaluate(() => {
+    const svg = document.querySelector('[data-testid="export-preview-chart"] svg.main-svg');
+    const titleEl = document.querySelector('[data-testid="export-preview-chart"] svg.main-svg text.gtitle');
+    if (!svg || !titleEl) return null;
+    const sb = svg.getBoundingClientRect();
+    const tb = titleEl.getBoundingClientRect();
+    return {
+      svgLeft: sb.left,
+      svgRight: sb.right,
+      svgWidth: sb.width,
+      titleLeft: tb.left,
+      titleRight: tb.right,
+      titleWidth: tb.width,
+    };
+  });
+  expect(clipCheck).not.toBeNull();
+  expect(clipCheck!.titleWidth).toBeLessThanOrEqual(clipCheck!.svgWidth + 1);
+  expect(clipCheck!.titleLeft).toBeGreaterThanOrEqual(clipCheck!.svgLeft - 1);
+  expect(clipCheck!.titleRight).toBeLessThanOrEqual(clipCheck!.svgRight + 1);
 });
