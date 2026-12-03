@@ -1,4 +1,4 @@
-# PlotLab Design Tokens & Contrast Verification
+# Plotevia Design Tokens & Contrast Verification
 
 Every foreground/background UI pair and chart preset series palette is verified by `src/test/designTokens.test.ts` against WCAG 2.2 AA contrast thresholds:
 - Normal text: ≥ 4.5:1
