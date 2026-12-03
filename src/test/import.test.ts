@@ -78,4 +78,13 @@ describe('Import Service & Journey B Fixture Tests', () => {
     const hugePaste = '1\t2\n'.repeat(1_500_000);
     await expect(parsePastedText(hugePaste)).rejects.toThrow(/5 MB/);
   });
+
+  it('P0-2: Clamps and disambiguates 201+ char headers to <= 200 chars uniquely', () => {
+    const longA = 'H'.repeat(205);
+    const longB = 'H'.repeat(205);
+    const hdrs = disambiguateHeaders([longA, longB, 'X']);
+    expect(hdrs).toHaveLength(3);
+    expect(new Set(hdrs).size).toBe(3);
+    expect(hdrs.every((h) => h.length <= 200)).toBe(true);
+  });
 });

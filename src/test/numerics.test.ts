@@ -327,4 +327,61 @@ describe('QA §A Mathematical Golden Tests (1–15)', () => {
       expect(sampled.xs[15]).toBeCloseTo(10, 10);
     }
   });
+
+  it('P0-1: Handles extreme 1e155 quadratic X scaling, flags slope underflow, samples +-1e308 bounds, and computes nonzero SEs on near-constant Y', () => {
+    // 1. Quadratic X = [-2e155, -1e155, 0, 1e155, 2e155], Y = [4e10, 1e10, 0, 1e10, 4e10] -> a = 1e-300
+    const quadExtreme = fitQuadraticOLS(
+      makePoints([-2e155, -1e155, 0, 1e155, 2e155], [4e10, 1e10, 0, 1e10, 4e10]),
+    );
+    expect(quadExtreme.ok).toBe(true);
+    if (quadExtreme.ok && quadExtreme.kind === 'quadratic') {
+      expect(quadExtreme.a).not.toBeNull();
+      expect(Math.abs(quadExtreme.a! - 1e-300) / 1e-300).toBeLessThanOrEqual(1e-9);
+      expect(Math.abs(quadExtreme.alpha - 1e-300) / 1e-300).toBeLessThanOrEqual(1e-9);
+      expect(Math.abs(quadExtreme.r2! - 1)).toBeLessThanOrEqual(1e-12);
+      expect(Math.abs(quadExtreme.predict(2e155) - 4e10) / 4e10).toBeLessThanOrEqual(1e-9);
+    }
+
+    // 2. Linear slope underflow: true slope ~1e-350 < MIN_VALUE -> explicit numeric-range diagnosis (not slope 0)
+    const linUnderflow = fitLinearOLS(makePoints([0, 1e100, 2e100], [0, 1e-250, 2e-250]));
+    expect(linUnderflow.ok).toBe(false);
+    if (!linUnderflow.ok) {
+      expect(linUnderflow.reason).toBe('numeric-range');
+      expect(linUnderflow.message).toMatch(/range|underflow|double/i);
+    }
+
+    // 3. Quadratic curvature underflow: X = [-2e170..2e170], Y = [4e10, 1e10, 0, 1e10, 4e10] -> true a = 1e-330
+    const quadUnderflow = fitQuadraticOLS(
+      makePoints([-2e170, -1e170, 0, 1e170, 2e170], [4e10, 1e10, 0, 1e10, 4e10]),
+    );
+    expect(quadUnderflow.ok).toBe(false);
+    if (!quadUnderflow.ok) {
+      expect(quadUnderflow.reason).toBe('numeric-range');
+    }
+
+    // 4. Curve sampling across [-1e308, 0, 1e308] without maxX - minX overflow
+    const extremeLin = fitLinearOLS(makePoints([-1e308, 0, 1e308], [-1, 0, 1]));
+    expect(extremeLin.ok).toBe(true);
+    if (extremeLin.ok && extremeLin.kind === 'linear') {
+      const sampled = sampleFitCurve(extremeLin, 'linear', 'linear', 64);
+      expect(sampled.xs).toHaveLength(64);
+      expect(sampled.ys).toHaveLength(64);
+      expect(sampled.xs.every(Number.isFinite)).toBe(true);
+      expect(sampled.ys.every(Number.isFinite)).toBe(true);
+    }
+
+    // 5. Near-constant Y with nonzero residuals -> r2 undefined, but SEs remain > 0
+    const nearConst = fitLinearOLS(
+      makePoints([0, 1, 2, 3], [1e14, 1e14 + 0.5, 1e14 - 0.5, 1e14 + 0.25]),
+    );
+    expect(nearConst.ok).toBe(true);
+    if (nearConst.ok && nearConst.kind === 'linear') {
+      expect(nearConst.r2).toBeNull();
+      expect(nearConst.warnings.some((w) => w.code === 'constant-y')).toBe(true);
+      expect(nearConst.seSlope).not.toBeNull();
+      expect(nearConst.seSlope!).toBeGreaterThan(0);
+      expect(nearConst.seIntercept).not.toBeNull();
+      expect(nearConst.seIntercept!).toBeGreaterThan(0);
+    }
+  });
 });

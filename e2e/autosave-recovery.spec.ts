@@ -99,4 +99,70 @@ test.describe('Autosave & Recovery Contract', () => {
     const dl = await dlPromise;
     expect(dl.suggestedFilename()).toMatch(/\.svg$/);
   });
+
+  test('P0-3: Paused second tab cannot overwrite IndexedDB previous or current backup', async ({
+    page,
+    context,
+  }) => {
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.goto('/');
+    await expect(page.getByTestId('main-plotly-chart').locator('svg.main-svg').first()).toBeVisible({
+      timeout: 15_000,
+    });
+
+    // Tab A fits Calibration then loads Spring -> `previous` now holds fitted Calibration
+    await page.getByTestId('fit-kind-linear').click();
+    await page.getByTestId('panel-tab-data').click();
+    await page.getByTestId('load-example-spring').click();
+    await expect(page.getByTestId('autosave-status')).toHaveText('Saved locally', { timeout: 5_000 });
+
+    // Open Tab B in same browser context -> must enter "autosave paused"
+    const tabB = await context.newPage();
+    await tabB.setViewportSize({ width: 1366, height: 768 });
+    await tabB.goto('/');
+    await expect(tabB.getByTestId('multitab-warning-banner')).toBeVisible({ timeout: 10_000 });
+    await expect(tabB.getByTestId('autosave-status')).toHaveText('Autosave paused');
+
+    // Tab B replaces workspace with I-V noisy -> must NOT touch IndexedDB `previous` or `current`
+    await tabB.getByTestId('panel-tab-data').click();
+    await tabB.getByTestId('load-example-iv-noisy').click();
+    await tabB.waitForTimeout(1200);
+
+    // Tab B clicks Restore previous workspace -> must NOT overwrite IndexedDB `previous`
+    if (await tabB.getByTestId('restore-previous-btn').isVisible()) {
+      await tabB.getByTestId('restore-previous-btn').click();
+    }
+
+    const dbSnapshot = await page.evaluate(async () => {
+      const req = indexedDB.open('plotlab', 1);
+      return await new Promise<{ currentName: string; previousName: string; previousFit: string }>(
+        (resolve, reject) => {
+          req.onsuccess = () => {
+            const db = req.result;
+            const tx = db.transaction('workspace', 'readonly');
+            const store = tx.objectStore('workspace');
+            const gCur = store.get('current');
+            const gPrev = store.get('previous');
+            tx.oncomplete = () => {
+              const curProj = JSON.parse((gCur.result as { rawJson: string }).rawJson);
+              const prevProj = JSON.parse((gPrev.result as { rawJson: string }).rawJson);
+              db.close();
+              resolve({
+                currentName: curProj.name,
+                previousName: prevProj.name,
+                previousFit: prevProj.series[0]?.fit?.kind ?? 'none',
+              });
+            };
+            tx.onerror = () => reject(tx.error);
+          };
+          req.onerror = () => reject(req.error);
+        },
+      );
+    });
+
+    expect(dbSnapshot.currentName).toBe('Nonlinear spring response');
+    expect(dbSnapshot.previousName).toBe('Load-cell calibration');
+    expect(dbSnapshot.previousFit).toBe('linear');
+    await tabB.close();
+  });
 });

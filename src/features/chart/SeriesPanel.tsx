@@ -6,7 +6,7 @@ import {
   PRESENTATION_PALETTE,
   SERIES_MARKERS,
 } from '../../domain/examples';
-import { MAX_SERIES } from '../../domain/limits';
+import { MAX_NAME_CHARS, MAX_SERIES } from '../../domain/limits';
 import type { ErrorBarsConfig, MarkerShape } from '../../domain/project';
 
 export function SeriesPanel() {
@@ -112,6 +112,7 @@ export function SeriesPanel() {
               id="series-name-input"
               data-testid="series-name-input"
               type="text"
+              maxLength={MAX_NAME_CHARS}
               value={series.name}
               onChange={(e) => {
                 const val = e.target.value;

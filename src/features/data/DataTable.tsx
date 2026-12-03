@@ -2,7 +2,7 @@ import { useRef, useState, type KeyboardEvent } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { AlertCircle, ArrowUpDown, CheckCircle2, Columns, Plus, Trash2 } from 'lucide-react';
 import { usePlotLabStore } from '../../app/store';
-import { MAX_COLS, MAX_ROWS } from '../../domain/limits';
+import { MAX_COLS, MAX_HEADER_CHARS, MAX_ROWS } from '../../domain/limits';
 import { formatExclusionReason, parseNumericCell } from '../../domain/parsing';
 
 export function DataTable() {
@@ -73,7 +73,7 @@ export function DataTable() {
   };
 
   const commitHeaderEdit = (c: number, rawDraft: string) => {
-    const trimmed = rawDraft.trim() || `Column ${c + 1}`;
+    const trimmed = (rawDraft.trim() || `Column ${c + 1}`).slice(0, MAX_HEADER_CHARS);
     if (table.headers[c] === trimmed) {
       setEditingHeader(null);
       return;
@@ -259,6 +259,7 @@ export function DataTable() {
                     <input
                       type="text"
                       autoFocus
+                      maxLength={MAX_HEADER_CHARS}
                       aria-label={`Rename column ${h}`}
                       value={editingHeader.draft}
                       onChange={(e) => setEditingHeader({ c: cIdx, draft: e.target.value })}

@@ -46,12 +46,14 @@ export function App() {
     void initializeApp();
 
     const onVisibilityOrHide = () => {
-      if (document.visibilityState === 'hidden') {
+      if (document.visibilityState === 'hidden' && usePlotLabStore.getState().autosaveStatus === 'saving') {
         void flushAutosaveNow();
       }
     };
     const onPageHide = () => {
-      void flushAutosaveNow();
+      if (usePlotLabStore.getState().autosaveStatus === 'saving') {
+        void flushAutosaveNow();
+      }
     };
     window.addEventListener('pagehide', onPageHide);
     document.addEventListener('visibilitychange', onVisibilityOrHide);

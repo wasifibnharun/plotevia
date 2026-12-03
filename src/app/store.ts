@@ -107,6 +107,7 @@ export interface PlotLabStoreState {
   modal: ModalKind;
 
   autosaveStatus: 'idle' | 'saving' | 'saved' | 'error' | 'paused';
+  autosavePaused: boolean;
   autosaveError: string | null;
   lastSavedAt: string | null;
   multiTabWarning: string | null;
@@ -159,12 +160,11 @@ function scheduleAutosave(get: () => PlotLabStoreState, set: (partial: Partial<P
     window.clearTimeout(autosaveTimer);
   }
   if (typeof window === 'undefined') return;
+  if (get().autosavePaused || get().autosaveStatus === 'paused') return;
   autosaveTimer = window.setTimeout(() => {
     void get().flushAutosaveNow();
   }, 1000);
-  if (get().autosaveStatus !== 'paused') {
-    set({ autosaveStatus: 'saving' });
-  }
+  set({ autosaveStatus: 'saving' });
 }
 
 const initialProject = EXAMPLE_REGISTRY.calibration.buildProject();
@@ -186,6 +186,7 @@ export const usePlotLabStore = create<PlotLabStoreState>((set, get) => ({
   modal: null,
 
   autosaveStatus: 'idle',
+  autosavePaused: false,
   autosaveError: null,
   lastSavedAt: null,
   multiTabWarning: null,
@@ -208,6 +209,7 @@ export const usePlotLabStore = create<PlotLabStoreState>((set, get) => ({
           new Promise<void>((resolve) => {
             if (!lock) {
               set({
+                autosavePaused: true,
                 autosaveStatus: 'paused',
                 multiTabWarning: 'Open in another tab — autosave paused here to prevent conflicts.',
               });
@@ -244,7 +246,7 @@ export const usePlotLabStore = create<PlotLabStoreState>((set, get) => ({
         activeSeriesId: loaded.project.series[0]?.id ?? '',
         activeTableId: loaded.project.tables[0]?.id ?? '',
         restoredNotice: { savedAt: loaded.savedAt },
-        autosaveStatus: get().autosaveStatus === 'paused' ? 'paused' : 'saved',
+        autosaveStatus: get().autosavePaused || get().autosaveStatus === 'paused' ? 'paused' : 'saved',
         lastSavedAt: loaded.savedAt,
       });
     } else if (loaded.kind === 'corrupt') {
@@ -366,6 +368,21 @@ export const usePlotLabStore = create<PlotLabStoreState>((set, get) => ({
 
   replaceWorkspaceSafely: async (label, buildNext, forceEvenIfSnapshotFails = false) => {
     const state = get();
+    if (state.autosavePaused || state.autosaveStatus === 'paused') {
+      const nextProj = buildNext();
+      state.commitProjectChange(() => nextProj);
+      set({
+        restoredNotice: null,
+        pendingReplacement: null,
+        modal: null,
+      });
+      get().showToast(
+        'warning',
+        `${label}. Autosave is paused in this tab; use Undo or Save (${PROJECT_FILE_EXTENSION}) to keep changes.`,
+      );
+      return;
+    }
+
     // Always snapshot latest in-memory project to `previous` BEFORE replacing
     const snap = await saveWorkspaceKey('previous', state.project);
     if (!snap.ok && !forceEvenIfSnapshotFails && state.hasUserModified) {
@@ -401,15 +418,30 @@ export const usePlotLabStore = create<PlotLabStoreState>((set, get) => ({
   },
 
   restorePreviousWorkspace: async () => {
+    const state = get();
     const res = await loadWorkspaceKey('previous');
     if (res.kind !== 'ok') {
       get().showToast('error', 'No valid previous workspace snapshot is stored.');
       set({ previousAvailable: false });
       return;
     }
-    const currentInMem = get().project;
-    await saveWorkspaceKey('previous', currentInMem);
-    get().commitProjectChange(() => res.project);
+    if (state.autosavePaused || state.autosaveStatus === 'paused') {
+      state.commitProjectChange(() => res.project);
+      set({ restoredNotice: null });
+      get().showToast(
+        'info',
+        'Restored previous workspace in memory only (autosave is paused in this tab).',
+      );
+      return;
+    }
+    const currentInMem = state.project;
+    const snap = await saveWorkspaceKey('previous', currentInMem);
+    if (!snap.ok) {
+      set({ autosaveStatus: 'error', autosaveError: snap.reason });
+      get().showToast('error', `Could not back up active workspace before restore: ${snap.reason}`);
+      return;
+    }
+    state.commitProjectChange(() => res.project);
     await get().flushAutosaveNow();
     get().showToast('success', 'Restored previous workspace.');
   },
@@ -452,6 +484,7 @@ export const usePlotLabStore = create<PlotLabStoreState>((set, get) => ({
   },
 
   recoverFromCorruptAutosave: async (action) => {
+    const isPaused = get().autosavePaused || get().autosaveStatus === 'paused';
     if (action === 'try-previous') {
       const prev = await loadWorkspaceKey('previous');
       if (prev.kind === 'ok') {
@@ -470,7 +503,9 @@ export const usePlotLabStore = create<PlotLabStoreState>((set, get) => ({
       return;
     }
 
-    await deleteCurrentWorkspaceOnly();
+    if (!isPaused) {
+      await deleteCurrentWorkspaceOnly();
+    }
     const fresh = EXAMPLE_REGISTRY.calibration.buildProject();
     set({
       project: fresh,
@@ -559,8 +594,15 @@ export const usePlotLabStore = create<PlotLabStoreState>((set, get) => ({
           ? PRESENTATION_PALETTE
           : LAB_PAPER_PALETTE;
 
+    const existingIds = new Set(state.project.series.map((s) => s.id));
+    let seriesId = `ser-${Date.now()}-${idx + 1}`;
+    let suffix = 2;
+    while (existingIds.has(seriesId)) {
+      seriesId = `ser-${Date.now()}-${idx + 1}-${suffix++}`;
+    }
+
     const newSeries: SeriesConfig = {
-      id: `ser-${Date.now()}-${idx + 1}`,
+      id: seriesId,
       name: `Series ${idx + 1}`,
       tableId: table.id,
       xColumn: 0,
@@ -606,7 +648,7 @@ export const usePlotLabStore = create<PlotLabStoreState>((set, get) => ({
       autosaveTimer = null;
     }
     const state = get();
-    if (state.autosaveStatus === 'paused') return;
+    if (state.autosavePaused || state.autosaveStatus === 'paused' || state.corruptAutosave !== null) return;
     const res = await saveWorkspaceKey('current', state.project);
     if (res.ok) {
       set({

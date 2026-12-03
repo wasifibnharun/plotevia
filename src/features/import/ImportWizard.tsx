@@ -18,8 +18,10 @@ import {
 } from '../../domain/examples';
 import {
   MAX_HEADER_PREVIEW_ROWS,
+  MAX_NAME_CHARS,
   MAX_SERIES,
   MAX_TABLES,
+  MAX_TITLE_CHARS,
 } from '../../domain/limits';
 import {
   detectDefaultHeaderRow,
@@ -27,7 +29,15 @@ import {
   formatExclusionReason,
   type DecimalSeparator,
 } from '../../domain/parsing';
-import type { Cell, DataTable, ErrorBarsConfig, PlotLabProject, SeriesConfig } from '../../domain/project';
+import {
+  PlotLabProjectSchema,
+  serializeProject,
+  type Cell,
+  type DataTable,
+  type ErrorBarsConfig,
+  type PlotLabProject,
+  type SeriesConfig,
+} from '../../domain/project';
 import { validateSeriesData } from '../../domain/validation';
 import {
   parseImportedFile,
@@ -157,7 +167,14 @@ export function ImportWizard() {
 
   const previewTableAndSeries = useMemo(() => {
     if (!parsed || !activeSheet || headers.length === 0) return null;
-    const tblId = `tbl-${Date.now()}`;
+    const rawTblId = `tbl-${Date.now()}`;
+    const existingTblIds = new Set(project.tables.map((t) => t.id));
+    let tblId = rawTblId;
+    let tblSuffix = 2;
+    while (existingTblIds.has(tblId)) {
+      tblId = `${rawTblId}-${tblSuffix++}`;
+    }
+
     const errBars: ErrorBarsConfig =
       errMode === 'symmetric'
         ? { mode: 'symmetric', column: Math.min(errCol, headers.length - 1) }
@@ -169,22 +186,25 @@ export function ImportWizard() {
             }
           : { mode: 'none' };
 
+    const rawTableName = parsed.fileName
+      ? parsed.kind === 'xlsx'
+        ? `${parsed.fileName} (${activeSheet.name})`
+        : parsed.fileName
+      : 'Pasted data';
+    const clampedTableName = (rawTableName.trim() || 'Imported dataset').slice(0, MAX_NAME_CHARS);
+
     const table: DataTable = {
       id: tblId,
-      name: parsed.fileName
-        ? parsed.kind === 'xlsx'
-          ? `${parsed.fileName} (${activeSheet.name})`
-          : parsed.fileName
-        : 'Pasted data',
+      name: clampedTableName,
       headers,
       rows: dataRows,
       source: {
         kind: parsed.kind,
-        fileName: parsed.fileName,
-        sheetName: parsed.kind === 'xlsx' ? activeSheet.name : null,
+        fileName: parsed.fileName ? parsed.fileName.slice(0, 500) : null,
+        sheetName: parsed.kind === 'xlsx' ? activeSheet.name.slice(0, 200) : null,
         headerRowIndex: headerRowChoice === 'none' ? null : headerRowChoice,
         decimalSeparator,
-        encoding: parsed.encoding,
+        encoding: parsed.encoding ? parsed.encoding.slice(0, 64) : null,
       },
     };
 
@@ -196,9 +216,22 @@ export function ImportWizard() {
           ? PRESENTATION_PALETTE
           : LAB_PAPER_PALETTE;
 
+    const rawSerId = `ser-${Date.now()}-${nextIdx + 1}`;
+    const existingSerIds = new Set(project.series.map((s) => s.id));
+    let serId = rawSerId;
+    let serSuffix = 2;
+    while (existingSerIds.has(serId)) {
+      serId = `${rawSerId}-${serSuffix++}`;
+    }
+
+    const clampedSeriesName = (seriesName.trim() || headers[yColumn] || `Series ${nextIdx + 1}`).slice(
+      0,
+      MAX_NAME_CHARS,
+    );
+
     const series: SeriesConfig = {
-      id: `ser-${Date.now()}-${nextIdx + 1}`,
-      name: seriesName.trim() || headers[yColumn] || `Series ${nextIdx + 1}`,
+      id: serId,
+      name: clampedSeriesName,
       tableId: tblId,
       xColumn: Math.min(xColumn, headers.length - 1),
       yColumn: Math.min(yColumn, headers.length - 1),
@@ -231,37 +264,55 @@ export function ImportWizard() {
     errMinusCol,
     seriesName,
     importTarget,
-    project.series.length,
+    project.tables,
+    project.series,
     project.chart.theme,
   ]);
 
   const handleCommit = async () => {
     if (!previewTableAndSeries) return;
     const { table, series } = previewTableAndSeries;
+    const now = new Date().toISOString();
+
     if (importTarget === 'add' && canAddSeries) {
+      const candidateAdd: PlotLabProject = {
+        ...project,
+        updatedAt: now,
+        tables: [...project.tables, table],
+        series: [...project.series, series],
+      };
+      const check = PlotLabProjectSchema.safeParse(candidateAdd);
+      if (!check.success) {
+        setErrorMsg(check.error.issues[0]?.message ?? 'Imported dataset violates project schema limits.');
+        return;
+      }
+      try {
+        serializeProject(check.data);
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : 'Project exceeds save size limit.');
+        return;
+      }
       addImportedTableAndSeries(table, series);
       setModal(null);
       showToast('success', `Added series "${series.name}" (${previewTableAndSeries.validation.points.length} valid points).`);
       return;
     }
 
-    const now = new Date().toISOString();
-    const xLabel = headers[series.xColumn] ?? 'X';
-    const yLabel = headers[series.yColumn] ?? 'Y';
-
-    await replaceWorkspaceSafely(`Imported "${table.name}"`, (): PlotLabProject => ({
+    const xLabel = (headers[series.xColumn] ?? 'X').slice(0, MAX_NAME_CHARS);
+    const yLabel = (headers[series.yColumn] ?? 'Y').slice(0, MAX_NAME_CHARS);
+    const candidateReplace: PlotLabProject = {
       schemaVersion: SCHEMA_VERSION,
       app: APP_IDENTIFIER,
       appVersion: APP_VERSION,
       id: `proj-${Date.now()}`,
-      name: table.name.replace(/\.[^.]+$/, '') || 'Imported dataset',
+      name: (table.name.replace(/\.[^.]+$/, '') || 'Imported dataset').slice(0, MAX_NAME_CHARS),
       createdAt: now,
       updatedAt: now,
       settings: { significantDigits: project.settings.significantDigits },
       tables: [table],
       series: [series],
       chart: {
-        title: `${yLabel} vs ${xLabel}`,
+        title: `${yLabel} vs ${xLabel}`.slice(0, MAX_TITLE_CHARS),
         x: { label: xLabel, unit: '', scale: 'linear', min: null, max: null },
         y: { label: yLabel, unit: '', scale: 'linear', min: null, max: null },
         theme: project.chart.theme,
@@ -269,7 +320,21 @@ export function ImportWizard() {
         grid: true,
       },
       export: project.export,
-    }));
+    };
+
+    const check = PlotLabProjectSchema.safeParse(candidateReplace);
+    if (!check.success) {
+      setErrorMsg(check.error.issues[0]?.message ?? 'Imported dataset violates project schema limits.');
+      return;
+    }
+    try {
+      serializeProject(check.data);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Project exceeds save size limit.');
+      return;
+    }
+
+    await replaceWorkspaceSafely(`Imported "${table.name}"`, (): PlotLabProject => check.data);
   };
 
   const candidateHeaderRows = activeSheet
