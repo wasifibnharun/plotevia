@@ -600,6 +600,10 @@ export const usePlotLabStore = create<PlotLabStoreState>((set, get) => ({
   },
 
   flushAutosaveNow: async () => {
+    if (autosaveTimer !== null && typeof window !== 'undefined') {
+      window.clearTimeout(autosaveTimer);
+      autosaveTimer = null;
+    }
     const state = get();
     if (state.autosaveStatus === 'paused') return;
     const res = await saveWorkspaceKey('current', state.project);

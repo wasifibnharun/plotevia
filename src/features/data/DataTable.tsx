@@ -30,6 +30,7 @@ export function DataTable() {
   const [editingHeader, setEditingHeader] = useState<{ c: number; draft: string } | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const cellRefs = useRef<Map<string, HTMLElement>>(new Map());
+  const skipBlurCommitRef = useRef(false);
 
   const rowCount = table?.rows.length ?? 0;
   const virtualize = rowCount > 1000;
@@ -246,7 +247,7 @@ export function DataTable() {
 
       <div
         ref={scrollContainerRef}
-        className="max-h-60 overflow-auto rounded-lg border border-[var(--border-subtle)]"
+        className="max-h-44 overflow-auto rounded-lg border border-[var(--border-subtle)]"
       >
         <table role="grid" aria-label={table.name} className="w-full border-collapse text-left text-xs">
           <thead className="sticky top-0 z-10 bg-[var(--bg-surface-2)]">
@@ -325,13 +326,21 @@ export function DataTable() {
                             onChange={(e) =>
                               setEditingCell({ r: rIdx, c: cIdx, draft: e.target.value })
                             }
-                            onBlur={() => commitCellEdit(rIdx, cIdx, editingCell.draft)}
+                            onBlur={() => {
+                              if (skipBlurCommitRef.current) {
+                                skipBlurCommitRef.current = false;
+                                return;
+                              }
+                              commitCellEdit(rIdx, cIdx, editingCell.draft);
+                            }}
                             onKeyDown={(e) => {
                               e.stopPropagation();
                               if (e.key === 'Enter') {
+                                skipBlurCommitRef.current = true;
                                 commitCellEdit(rIdx, cIdx, editingCell.draft);
                                 window.requestAnimationFrame(() => focusGridCell(rIdx, cIdx));
                               } else if (e.key === 'Escape') {
+                                skipBlurCommitRef.current = true;
                                 setEditingCell(null);
                                 window.requestAnimationFrame(() => focusGridCell(rIdx, cIdx));
                               }
@@ -350,7 +359,10 @@ export function DataTable() {
                             data-testid={`cell-${rIdx}-${cIdx}`}
                             aria-label={`Row ${rIdx + 1} ${table.headers[cIdx]}: ${displayStr || 'empty'}`}
                             onKeyDown={(e) => handleCellKeyDown(e, rIdx, cIdx)}
-                            onClick={() => setEditingCell({ r: rIdx, c: cIdx, draft: displayStr })}
+                            onClick={() => {
+                              skipBlurCommitRef.current = false;
+                              setEditingCell({ r: rIdx, c: cIdx, draft: displayStr });
+                            }}
                             className="block w-full min-h-[24px] rounded px-1 text-left focus:bg-[var(--bg-surface-2)]"
                           >
                             <span>{displayStr || <span className="text-[var(--text-muted)]">∅</span>}</span>
