@@ -4,6 +4,7 @@ import type { DataTable, PlotLabProject, SeriesConfig } from './project';
 
 export interface ValidPoint {
   sourceRow: number; // 0-based index into table.rows
+  inputRowNumber: number; // 1-based original row number from imported file/table
   x: number;
   y: number;
   xRaw: string;
@@ -14,8 +15,11 @@ export interface ValidPoint {
 
 export interface ExcludedRow {
   sourceRow: number;
+  inputRowNumber: number;
   xRaw: string;
   yRaw: string;
+  xNumeric: number | null;
+  yNumeric: number | null;
   origin: 'X' | 'Y' | 'X & Y';
   reason: ExclusionReason;
   yReason?: ExclusionReason;
@@ -85,8 +89,11 @@ export function validateSeriesData(
   let replicateXCount = 0;
   let omittedErrorBarCount = 0;
 
+  const defaultStartRow = table.source.headerRowIndex !== null ? table.source.headerRowIndex + 2 : 1;
+
   for (let r = 0; r < table.rows.length; r++) {
     const row = table.rows[r] ?? [];
+    const inputRowNumber = table.rowNumbers?.[r] ?? (defaultStartRow + r);
     const xCell = row[series.xColumn];
     const yCell = row[series.yColumn];
 
@@ -98,8 +105,11 @@ export function validateSeriesData(
         reasonCounts[xRes.reason]++;
         excluded.push({
           sourceRow: r,
+          inputRowNumber,
           xRaw: xRes.rawDisplay,
           yRaw: yRes.rawDisplay,
+          xNumeric: null,
+          yNumeric: null,
           origin: 'X & Y',
           reason: xRes.reason,
           yReason: yRes.reason,
@@ -108,8 +118,11 @@ export function validateSeriesData(
         reasonCounts[xRes.reason]++;
         excluded.push({
           sourceRow: r,
+          inputRowNumber,
           xRaw: xRes.rawDisplay,
           yRaw: yRes.rawDisplay,
+          xNumeric: null,
+          yNumeric: yRes.ok ? yRes.value : null,
           origin: 'X',
           reason: xRes.reason,
         });
@@ -117,8 +130,11 @@ export function validateSeriesData(
         reasonCounts[yRes.reason]++;
         excluded.push({
           sourceRow: r,
+          inputRowNumber,
           xRaw: xRes.rawDisplay,
           yRaw: yRes.rawDisplay,
+          xNumeric: xRes.ok ? xRes.value : null,
+          yNumeric: null,
           origin: 'Y',
           reason: yRes.reason,
         });
@@ -156,6 +172,7 @@ export function validateSeriesData(
 
     points.push({
       sourceRow: r,
+      inputRowNumber,
       x: xRes.value,
       y: yRes.value,
       xRaw: xRes.rawDisplay,

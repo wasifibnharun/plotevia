@@ -61,7 +61,7 @@ export function exportLongFormatCsv(
       if (pt) {
         const rowFields = [
           escapeCsvCell(sanitizeCsvTextField(series.name)),
-          String(r + 1),
+          String(pt.inputRowNumber),
           formatNumberExact(pt.x),
           formatNumberExact(pt.y),
           formatNumberExact(pt.yErrPlus),
@@ -79,11 +79,19 @@ export function exportLongFormatCsv(
           ex.origin === 'X & Y' && ex.yReason
             ? `${ex.origin}: ${ex.reason} / ${ex.yReason}`
             : `${ex.origin}: ${ex.reason}`;
+        const xCellStr =
+          ex.xNumeric !== null
+            ? formatNumberExact(ex.xNumeric)
+            : escapeCsvCell(sanitizeCsvTextField(ex.xRaw));
+        const yCellStr =
+          ex.yNumeric !== null
+            ? formatNumberExact(ex.yNumeric)
+            : escapeCsvCell(sanitizeCsvTextField(ex.yRaw));
         const rowFields = [
           escapeCsvCell(sanitizeCsvTextField(series.name)),
-          String(r + 1),
-          escapeCsvCell(sanitizeCsvTextField(ex.xRaw)),
-          escapeCsvCell(sanitizeCsvTextField(ex.yRaw)),
+          String(ex.inputRowNumber),
+          xCellStr,
+          yCellStr,
           '',
           '',
           'excluded',
