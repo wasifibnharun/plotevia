@@ -1,25 +1,27 @@
 # Plotevia Performance Report
 
-Measured on: 2026-12-03T09:07:51.857Z
+Measured on: 2026-12-03T10:21:01.959Z
 Build command: `npm run build` (Vite 8 production bundle)
 Browser benchmark: Headless Chromium (1366×768) against `npm run preview`
 
 ## Bundle Size Budgets
 - **Initial JS gzip budget:** ≤ 250.00 KB
-- **Measured initial JS gzip (`index-*.js`):** **152.15 KB** (PASS)
+- **Measured initial JS gzip (`index-*.js`):** **157.86 KB** (PASS)
 
 ### Built Asset Breakdown (`dist/assets/`)
 | Asset | Raw Size | Gzip Size |
 |---|---|---|
-| `importWorker-CmUVVXUi.js` | 72.56 KB | 22.88 KB |
-| `index-B4YHqYzJ.js` | 529.24 KB | 152.15 KB |
-| `index-DMPp7GrX.css` | 24.78 KB | 5.48 KB |
-| `plotly-Ntv0ACfI.js` | 1124.01 KB | 372.57 KB |
+| `importWorker-uRQUo8jX.js` | 91.53 KB | 27.37 KB |
+| `index-BNOeA3c3.js` | 547.93 KB | 157.86 KB |
+| `index-BmYAEMUi.css` | 25.39 KB | 5.57 KB |
+| `plotly-BWi-l5t9.js` | 1124.02 KB | 372.58 KB |
+| `rolldown-runtime-Dl_DZoUm.js` | 0.58 KB | 0.35 KB |
+| `xlsx-BtQikN-w.js` | 65.25 KB | 18.40 KB |
 
 ## 5,000-Point Rendering Benchmark
 - **Dataset:** 5,000 XY points imported from CSV, rendered with vector SVG (`scatter`, no `scattergl`, no hidden downsampling)
-- **5,000-point initial plot render:** 246 ms
-- **5,000-point re-render with linear OLS fit:** 187 ms (target ≤ 1,000 ms: PASS)
+- **5,000-point initial plot render:** 351 ms
+- **5,000-point re-render with linear OLS fit:** 219 ms (target ≤ 1,000 ms: PASS)
 
 ## Captured Screenshots
 - `docs/screenshots/desktop-dark.png` (1366×768 dark UI, calibration example + linear fit)

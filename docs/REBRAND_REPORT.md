@@ -52,18 +52,18 @@
 |---|---|---|---|
 | `npm run lint` (ESLint) | 0 errors, 0 warnings | 0 errors, 0 warnings | PASS |
 | `npm run typecheck` (`tsc --noEmit`) | 0 errors | 0 errors | PASS |
-| Vitest unit suite (`npm test`) | 7 files, 35 tests | **8 files, 39 tests** | PASS (+4 compat tests) |
-| Playwright Chromium E2E (`npm run test:e2e`) | 12 / 12 passed | **15 / 15 passed** | PASS (+3 rebrand/compat specs, CSP & network guard green) |
-| Initial JS gzip (`dist/assets/index-*.js`, KiB in `measure-perf.mjs`) | 152.03 KB (Vite build: `156.97 kB`) | **152.15 KB** (Vite build: `157.11 kB`) | PASS (`+0.12 KB`, budget ≤ 250.00 KB) |
-| 5,000-point initial CSV render (Chromium SVG) | 231 ms | **246 ms** | PASS |
-| 5,000-point linear OLS fit re-render | 153 ms | **187 ms** | PASS (budget ≤ 1,000 ms) |
-| `dist/_headers` CSP (`no unsafe-eval`, no `404.html`) | Verified | Verified | PASS |
-| Secrets / local path audit (`git ls-files`) | N/A | 0 sensitive matches across 103 tracked files | PASS |
+| Vitest unit suite (`npm test`) | 7 files, 35 tests | **9 files, 47 tests** | PASS (compat + P0/P1 regression tests) |
+| Playwright Chromium E2E (`npm run test:e2e`) | 12 / 12 passed | **21 / 21 passed** | PASS (active `page.route` guard + strict CSP green) |
+| Initial JS gzip (`dist/assets/index-*.js`, KiB in `measure-perf.mjs`) | 152.03 KB (Vite build: `156.97 kB`) | **157.86 KB** (Vite build: `163.04 kB`) | PASS (budget ≤ 250.00 KB) |
+| 5,000-point initial CSV render (Chromium SVG) | 231 ms | **351 ms** | PASS |
+| 5,000-point linear OLS fit re-render | 153 ms | **219 ms** | PASS (budget ≤ 1,000 ms) |
+| `dist/_headers` CSP & license notices | Verified `_headers` | Verified `_headers`, `LICENSE.txt`, `THIRD_PARTY_NOTICES.txt` | PASS |
+| Secrets / local path audit (`git ls-files`) | N/A | 0 sensitive matches across tracked files | PASS |
 
-### Cross-Browser Playwright Observations (`ALL_BROWSERS=1`)
-- **Chromium (`15 / 15`):** All tests pass cleanly under strict `script-src 'self'` CSP and zero console/network errors.
-- **WebKit (`13 / 15` passed, `2 / 15` failed):** `journey-a`, `journey-c`, `journey-d-mobile`, `export-fidelity`, `keyboard-flow`, `autosave-recovery`, `desktop-1366` axe, and all 3 `rebrand-compatibility` tests passed. `journey-b` and mobile `a11y-axe` failed on `journey-b.csv` file input with `"Failed to load resource"`.
-- **Firefox (`0 / 15` passed):** Blocked in `e2e/fixtures.ts` due to Firefox logging CSP console errors (`blocked a JavaScript eval` from bundled vendor init check in `index-*.js`) and missing CSP header capture on cached 304 reload responses.
+### Cross-Browser Playwright Verification (`$env:ALL_BROWSERS='1'; npx playwright test`)
+- **Chromium (`21 / 21`):** All specs pass under active cross-origin/non-GET abort guard, strict `script-src 'self'` CSP, and zero console/page errors.
+- **Firefox (`21 / 21`):** Resolved via `z.config({ jitless: true })` (eliminating Zod's `new Function("")` CSP console check) and non-304 document CSP verification in `e2e/fixtures.ts`; all 21 specs including multi-tab `autosave-recovery`, `a11y-axe`, `.xlsx` import, and `rebrand-compatibility` pass cleanly.
+- **WebKit (`21 / 21`):** Resolved via buffer `setInputFiles` handling in CSV E2E specs and keyboard dialog open/focus restoration; all 21 specs pass cleanly with zero console errors.
 
 ---
 
@@ -96,5 +96,5 @@
 6. **Deploy to Cloudflare Pages Free & Verify Live Site:**
    - Framework preset: `Vite` | Build command: `npm run build` | Output directory: `dist` | Env vars: none | Web Analytics: **Disabled**.
    - Smoke-test live URL: confirm response headers match `public/_headers`, zero external network requests, `.plotevia.json` + `.plotlab.json` open/save, and physical iOS Safari testing.
-7. **Review Pre-Launch Engineering Audit (`docs/PRELAUNCH_AUDIT.md`):**
-   - Review the untracked pre-launch audit notes covering pre-existing extreme-scale numerical edge cases (`1e155`), >25 MiB save limit asymmetry, paused-tab `previous` overwrite, and error-bar omission rendering prior to wider public promotion.
+7. **Confirm Pre-Launch Audit Resolution (`docs/PRELAUNCH_AUDIT.md`):**
+   - All 3 P0 and 8 P1 findings in `docs/PRELAUNCH_AUDIT.md` are resolved and verified in the Remediation Verification Addendum on `refactor/plotevia-rebrand` (commits `fbea02a`, `6a536d7`, `de03506`, `1de5f8d`). Complete physical iOS Safari verification and Cloudflare live headers check after deployment.

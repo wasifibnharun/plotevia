@@ -100,3 +100,28 @@ Work from the audited commit within the frozen v1.1 scope. Keep the static, zero
 The standalone prompt contains every P0/P1 reproduction, testable acceptance criteria, and PowerShell commands. [Gemini remediation prompt](../GEMINI_REMEDIATION_PROMPT.md)
 
 **Do not proceed to public deployment.** Clear the P0 and P1 findings, rerun the release gates on the fixed commit, and complete the owner checks for branding, publication authorization, the live site, and physical iOS Safari before publishing.
+
+---
+
+## Remediation Verification Addendum (2026-12-03, Branch `refactor/plotevia-rebrand`)
+
+All 3 P0 blockers (`P0-1..3`) and 8 P1 findings (`P1-1..8`) above were reproduced with automated regression tests and resolved across four scoped commits on `refactor/plotevia-rebrand`:
+
+| Finding | Commit | Verification Evidence | Status |
+|---|---|---|---|
+| **P0-1** (Extreme-scale OLS, underflow, `±1e308` curve clamp, constant-Y SEs) | `fbea02a` | `src/test/numerics.test.ts` (`1e155`, subnormal `numeric-range`, `±1e308`, near-constant SEs) | **Resolved & verified** |
+| **P0-2** (Header/name bounds, duplicate ID rejection, 25 MiB compact fallback, pre-commit check) | `fbea02a` | `src/test/schema.test.ts`, `src/test/import.test.ts` | **Resolved & verified** |
+| **P0-3** (Paused multi-tab IDB write gating, `snap.ok` guard, pagehide conditional flush) | `fbea02a` | `e2e/autosave-recovery.spec.ts` (`P0-3: Paused second tab cannot overwrite IndexedDB...`) | **Resolved & verified** |
+| **P1-1** (Pre-OLS 50k cap, log axis auto-revert, one-sided bounds, SVG/PNG cap disable) | `6a536d7` | `src/test/plotlyAdapter.test.ts`, `e2e/release-hardening.spec.ts` | **Resolved & verified** |
+| **P1-2** (Long unspaced title wrapping & `300×300` export scaling) | `6a536d7` | `e2e/export-fidelity.spec.ts` (`120`-char title at `300×300`) | **Resolved & verified** |
+| **P1-3** (Malformed CSV quote rejection, 1-based row provenance, formula-safe numeric CSV) | `de03506` | `src/test/import.test.ts`, `src/test/csvExport.test.ts`, `e2e/release-hardening.spec.ts` | **Resolved & verified** |
+| **P1-4** (Companion asymmetric error-bar trace; partial invalid bars omit cleanly) | `6a536d7` | `src/test/numerics.test.ts`, `e2e/release-hardening.spec.ts` | **Resolved & verified** |
+| **P1-5** (`<c t="e">` `#DIV/0!` preservation, 500-entry/50 MiB ZIP cap, lazy sheet read, worker abort) | `de03506` | `tests/fixtures/scientific-workbook.xlsx`, `src/test/import.test.ts`, `e2e/release-hardening.spec.ts` | **Resolved & verified** |
+| **P1-6** (`useDialogFocus` trap/restore, >=44 px mobile targets, coalesced text undo, outer `ErrorBoundary`) | `1de5f8d` | `e2e/release-hardening.spec.ts` (mobile `390×844` trap/restore & `Zoom in`/`Import` sizing; single-step title undo) | **Resolved & verified** |
+| **P1-7** (`z.config({ jitless: true })` Firefox CSP, WebKit buffer CSV fixture, active `page.route` guard, non-304 CSP check) | `1de5f8d` | `$env:ALL_BROWSERS='1'; npx playwright test` (**63/63 passed**: 21 Chromium, 21 Firefox, 21 WebKit) | **Resolved & verified** |
+| **P1-8** (Build-time `dist/LICENSE.txt` & `dist/THIRD_PARTY_NOTICES.txt` across all 18 runtime deps + `InfoModal` links + CI/verify checks) | `1de5f8d` | `scripts/verify.mjs` + `.github/workflows/ci.yml` + `npm run verify` | **Resolved & verified** |
+
+### Remaining Owner / External Checks (Unverified Here)
+- **Human branding / GitHub rename:** Remote `origin` (`wasifibnharun/plot-lab`) has not been renamed, merged to `main`, or pushed (`REPO_URL` remains `null`).
+- **Live deployment & remote CI:** Not deployed to Cloudflare Pages and not pushed to trigger GitHub Actions CI.
+- **Physical iOS Safari:** Verified on Playwright WebKit desktop/mobile-390 (`21/21` passing), but physical iOS Safari hardware testing requires human verification.
