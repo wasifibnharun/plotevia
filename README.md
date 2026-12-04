@@ -4,7 +4,9 @@
 [![Architecture: Zero-Backend Static SPA](https://img.shields.io/badge/Architecture-Zero--Backend%20Static%20SPA-0ea5e9.svg)](#privacy--local-processing)
 [![Security: Strict CSP (No unsafe-eval)](https://img.shields.io/badge/CSP-No%20unsafe--eval-16a34a.svg)](public/_headers)
 
-**Plotevia** is a free, open-source, zero-account, privacy-first browser scientific graphing workspace for turning measurements into clean charts, transparent regression analyses, and report-grade exports.
+**Live Web App:** [https://plotevia.pages.dev/](https://plotevia.pages.dev/)
+
+**Plotevia** is a free, open-source, zero-account, privacy-first browser scientific graphing workspace for turning experimental measurements into clean XY charts, numerically stable OLS regressions, and report-grade exports—without leaving your browser.
 
 ---
 
@@ -22,55 +24,65 @@
 
 ## Key Capabilities (v1.1)
 
-- **Instant starter workspace:** First visit plots the bundled load-cell calibration dataset immediately, with a picker for `calibration`, `spring` (quadratic), and `iv-noisy` (with uncertainty bars).
-- **Guided data import:** Paste tabular text from spreadsheets or import CSV/TSV (auto-delimiter, UTF-8 / UTF-16 BOM / Windows-1252) and modern `.xlsx` workbooks with sheet selection, header-row choice, decimal-separator mode (`.` or `,`), and X/Y/error-bar column mapping.
-- **Strict numeric parsing & provenance:** Raw cells and parsed numeric values are tracked separately; blanks are never coerced to zero; invalid cells show explicit row-level reasons (`empty`, `non-numeric`, `non-finite`, `separator-ambiguous`, `out-of-range`, `underflow`, `date-unsupported`, `boolean`); valid replicate X values are retained.
-- **Editable ARIA data table:** Keyboard-navigable grid (`Arrow` keys, `Enter`/`F2` edit, `Escape` cancel), row virtualization above 1,000 rows, add/delete row, append/rename column, undoable Sort by X, and 100-step undo/redo.
-- **Graph studio:** 1–10 series (tested with 5), scatter and line+markers, axis labels and units, manual/auto bounds, linear and logarithmic axis validation, 3 chart presets (`Lab Paper`, `Modern Dark`, `Presentation`), zoom/pan state synced to project, and symmetric/asymmetric visual-only Y error bars.
-- **Numerically stable OLS regression:** Centered two-pass linear OLS and scaled Householder-QR quadratic OLS with conditioning checks, constant-Y `R² = undefined` handling, unit-aware equations, centered-form display on large-offset quadratics, optional on-chart equation annotation, and copyable results.
-- **Preview-matched exports & recovery:** Dedicated live export preview at Report (`900×600`), Slide (`1280×720`), Square (`800×800`), or Custom (`300–4000 px`) sizes; PNG (`1×`/`2×`/`3×`, capped at 8192 px/side and 24 MP), vector SVG, formula-safe long-format CSV, JSON/TXT analysis summaries, versioned `.plotevia.json` save/open (with full backward compatibility for legacy `.plotlab.json` projects), and IndexedDB `current`/`previous` autosave recovery.
+- **Instant starter workspace:** Loads a plotted load-cell calibration dataset immediately with zero sign-up wall, plus quick switching between bundled `calibration`, `spring` (quadratic), and `iv-noisy` (uncertainty bars) datasets.
+- **Guided CSV, clipboard & XLSX import:** Supports comma/semicolon/tab delimiters, UTF-8 / UTF-16 BOM / Windows-1252 decoding, lazy single-sheet `.xlsx` parsing with ZIP-bomb bounds (`≤ 500` entries / `≤ 50 MiB` expanded) and `<c t="e">` (`#DIV/0!`) error preservation, header-row detection, `.`/`,` decimal mode, and X/Y/error-bar column mapping.
+- **Strict parsing & full provenance:** Raw cells and parsed finite numbers remain separate (`empty`, `non-numeric`, `non-finite`, `separator-ambiguous`, `out-of-range`, `underflow`, `date-unsupported`, `boolean`), valid replicate `X` values are retained, and 1-based original row numbers survive table edits and X-sorting.
+- **Accessible ARIA data grid:** Arrow-key grid navigation, inline cell editing, row virtualization above 1,000 rows, add/delete row, append/rename column, undoable Sort by X, and 100-step undo/redo with coalesced typing history.
+- **Publication-focused graph studio:** 1–10 series, scatter & line+markers, axis labels/units, one-sided or paired manual bounds, linear/log domain validation, 3 chart presets (`Lab Paper`, `Modern Dark`, `Presentation`), synchronized zoom/pan state, and symmetric/asymmetric visual Y error bars.
+- **Numerically stable OLS regression:** Corrected two-pass linear OLS and scaled Householder-QR quadratic OLS with conditioning diagnostics, centered-basis evaluation on large offsets, scale-safe `numeric-range` detection, constant-Y `R² = undefined` handling, unweighted OLS standard errors, unit propagation, optional chart annotation, and one-click copy.
+- **Preview-matched exports & local recovery:** Dedicated export previews at Report (`900×600`), Slide (`1280×720`), Square (`800×800`), and Custom (`300–4000 px`) sizes; vector **SVG**, **1×/2×/3× PNG** (capped at `8192 px`/side and `24 MP`), formula-safe **CSV**, **JSON/TXT** summaries, portable `.plotevia.json` files (full `.plotlab.json` compatibility), and FIFO-synchronized IndexedDB `current`/`previous` autosave recovery with multi-tab single-writer locking.
 
 ---
 
-## 30-Second User Demo Script
+## 30-Second Quick Start
 
-1. Open Plotevia — the **Load-cell calibration** dataset is plotted immediately with no sign-up screen.
-2. Click **Linear** in the left **Fit** panel to fit `y = 2x + 1` (`m = 2 mV/g`, `b = 1 mV`, `R² = 1`) and copy the equation.
-3. Click **Import**, drop a CSV/XLSX or paste spreadsheet columns, inspect the valid vs excluded row counts, and commit.
-4. Click **Export** in the top bar to preview at Report `900×600`, then download crisp vector **SVG**, **2× PNG** (`1800×1200 px`), or formula-safe long **CSV**.
-
----
-
-## Privacy & Local Processing
-
-Plotevia runs entirely in your browser. Files you open or paste, and your projects, are processed on your device and never uploaded. Autosave uses your browser's storage (IndexedDB) on this device only. The site is served as static files by Cloudflare Pages; like any web host, Cloudflare receives standard request information (such as IP address and browser type) when you load the site. Plotevia itself adds no analytics, cookies or trackers.
-
-> **Moving between devices or domains:** Browser IndexedDB autosave storage is origin-scoped and does not automatically transfer across website domains or browsers. Always use **Save** (`Ctrl/Cmd + S`) to export a portable `.plotevia.json` project file before switching devices or domains (Plotevia also opens legacy `.plotlab.json` files directly).
+1. Open **[https://plotevia.pages.dev/](https://plotevia.pages.dev/)** — the **Load-cell calibration** dataset renders immediately.
+2. In the **Fit** panel, select **Linear** to inspect `y = 2x + 1` (`m = 2 mV/g`, `b = 1 mV`, `R² = 1`) and copy the equation.
+3. Click **Import** to upload CSV/XLSX data or paste spreadsheet columns and inspect valid vs excluded rows.
+4. Click **Export** to preview at Report `900×600`, then download vector **SVG**, **2× PNG** (`1800×1200 px`), or formula-safe long **CSV**.
 
 ---
 
-## Scientific Methodology & Known Limitations
+## Privacy, Compatibility & Known Limitations
 
-- **Unweighted OLS only:** Linear and quadratic fits minimize vertical squared residuals on full-precision valid `(X, Y)` pairs. Mapped Y error bars are visual uncertainties only and do **not** perform weighted regression.
-- **Constant Y:** When Y has zero variance within numerical tolerance, slope/intercept are reported and `R²` is reported as `undefined (Y is constant)` rather than dividing by zero or displaying `NaN`.
-- **No automatic unit conversion:** Axis units are user text and are propagated symbolically to fit coefficients (`yUnit/xUnit`, `yUnit/xUnit²`, `yUnit`) without unit simplification or scaling.
-- **No silent downsampling:** Plotevia preserves full numeric precision and plots all valid points up to documented safety limits (CSV/XLSX ≤ 10 MB, paste ≤ 5 MB, `.plotevia.json`/`.plotlab.json` ≤ 25 MB, 100,000 rows × 200 columns, 50,000 plotted points).
-- **Document embedding:** Dedicated PDF generation is deferred in v1; insert exported vector **SVG** or high-DPI **PNG** files directly into Word, LaTeX, or Google Docs.
+### Local-Only Processing
+Plotevia runs entirely in your browser. Files you open or paste, and your projects, stay on your device and are never uploaded. Autosave uses your browser's IndexedDB storage on this device only. Static assets are served by Cloudflare Pages (which logs standard HTTP request metadata like any web host), and Plotevia adds zero analytics, cookies, or trackers.
+
+> **Cross-device portability:** Browser IndexedDB autosave is origin-scoped. Always use **Save** (`Ctrl/Cmd + S`) to download a portable `.plotevia.json` project before moving between browsers or devices. Both `.plotevia.json` and legacy `.plotlab.json` (`schemaVersion: 1`, `app: "plotlab"`) files open seamlessly.
+
+### Scientific Methodology & Limitations
+- **Unweighted OLS only:** Fits minimize vertical squared residuals on valid full-precision `(X, Y)` pairs. Y error bars are visual uncertainties only and do **not** weight fits. Weighted/cubic/nonlinear fits are out of scope for v1.
+- **Constant Y:** When `Y` has zero variance within numerical tolerance, slope/intercept are reported and `R²` is reported explicitly as `undefined (Y is constant)` rather than `NaN`.
+- **No unit conversion or date axes:** Axis units propagate symbolically (`yUnit/xUnit`, `yUnit/xUnit²`, `yUnit`) without automatic scaling; XLSX dates are excluded as `date-unsupported`.
+- **No hidden downsampling:** All valid points up to explicit limits (`CSV/XLSX ≤ 10 MiB`, `paste ≤ 5 MiB`, project JSON `≤ 25 MiB`, `100,000 × 200` table, `50,000` plotted points) are rendered as full SVG traces.
+- **Document embedding:** Dedicated PDF output is deferred; insert exported **SVG** or **PNG** figures directly into Word, LaTeX, Typst, or Google Docs.
+
+---
+
+## Documentation Index
+
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — Static boundary, strict CSP, module map, schema v1 contract, resource caps, persistence lifecycle
+- [`docs/SCIENTIFIC_METHODOLOGY.md`](docs/SCIENTIFIC_METHODOLOGY.md) — Strict cell grammar, exclusion codes, OLS conditioning, error bars, sample datasets
+- [`docs/DESIGN_SYSTEM.md`](docs/DESIGN_SYSTEM.md) & [`docs/DESIGN_TOKENS.md`](docs/DESIGN_TOKENS.md) — Layout breakpoints, WCAG 2.2 AA contrast verification, keyboard/modal contracts
+- [`docs/TESTING.md`](docs/TESTING.md) — 15 mathematical golden tests, unit suites, Playwright E2E/axe/network-guard checks
+- [`docs/PERFORMANCE.md`](docs/PERFORMANCE.md) — Bundle size breakdown and 5,000-point render benchmarks
+- [`docs/DECISIONS.md`](docs/DECISIONS.md) — Architecture & compatibility decision records
+- [`CHANGELOG.md`](CHANGELOG.md) — Release history
 
 ---
 
 ## Local Development & Verification
 
-Prerequisites: Node.js Active LTS (`24` in `.nvmrc`, `>=22.0.0` in `package.json`).
+Prerequisites: Node.js Active LTS (`24` in [`.nvmrc`](.nvmrc), `engines >= 22.0.0`).
 
 ```bash
 npm ci
 npm run dev        # Start local Vite dev server
-npm run verify     # Run ESLint, TypeScript strict check, Vitest unit tests, and production build
-npm run test:e2e   # Run Chromium Playwright E2E + axe accessibility + CSP/network-guard suite
+npm run verify     # ESLint, TypeScript strict check, Vitest unit suite (51 tests), production build + header/notice checks
+npm run test:e2e   # Chromium Playwright E2E + axe accessibility + strict CSP & network-abort guard
 ```
 
-To run Firefox or WebKit locally (once Playwright browsers are installed via `npx playwright install firefox webkit`):
+To run the full cross-browser suite (Chromium + Firefox + WebKit, after `npx playwright install firefox webkit`):
 
 **Bash / macOS / Linux:**
 
@@ -84,19 +96,25 @@ ALL_BROWSERS=1 npx playwright test
 $env:ALL_BROWSERS='1'; npx playwright test
 ```
 
+To re-run bundle size & 5,000-point rendering benchmarks and regenerate screenshots:
+
+```bash
+node scripts/measure-perf.mjs
+```
+
 ---
 
 ## Static Deployment (Cloudflare Pages)
 
-Plotevia builds into a pure static bundle in `dist/` with strict CSP headers in `public/_headers` (no `unsafe-eval`, no `404.html` so Cloudflare's SPA fallback works natively).
+Plotevia builds to a self-contained static bundle in `dist/` with strict CSP headers in [`public/_headers`](public/_headers) and no root `404.html` so Cloudflare Pages SPA routing works natively.
 
 - **Build command:** `npm run build`
 - **Build output directory:** `dist`
 - **Environment variables:** None required
-- **Analytics:** Keep **Cloudflare Web Analytics disabled** to preserve the zero-tracker guarantee.
+- **Analytics:** Keep Cloudflare Web Analytics disabled to preserve the zero-tracker guarantee
 
 ---
 
-## License & Credits
+## License & Attribution
 
-Licensed under the [MIT License](LICENSE). Built with open-source packages including React, Vite, Tailwind CSS, Plotly.js (`plotly.js-basic-dist-min`), Papa Parse, `read-excel-file`, Zustand, Zod, `idb`, Lucide Icons, and TanStack Virtual. Production builds distribute full license and attribution texts at `/LICENSE.txt` and `/THIRD_PARTY_NOTICES.txt`.
+Licensed under the [MIT License](LICENSE). Built with open-source libraries including React, Vite, Tailwind CSS, Plotly.js (`plotly.js-basic-dist-min`), Papa Parse, `read-excel-file`, Zustand, Zod, `idb`, Lucide Icons, and TanStack Virtual. Production builds distribute complete license and third-party notices at `/LICENSE.txt` and `/THIRD_PARTY_NOTICES.txt`.
