@@ -15,10 +15,9 @@ export const LEGACY_PROJECT_FILE_EXTENSION = '.plotlab.json' as const;
 export const PROJECT_FILE_ACCEPT = '.json,.plotevia.json,.plotlab.json,application/json' as const;
 
 /**
- * Keep null until the public GitHub repository URL is verified and set by the owner.
- * While null, the UI hides the GitHub link instead of rendering a dead URL.
+ * Public GitHub repository URL shown in the About modal and repository documentation.
  */
-export const REPO_URL: string | null = null;
+export const REPO_URL: string | null = 'https://github.com/wasifibnharun/plotevia';
 
 export const PRIVACY_STATEMENT =
   'Plotevia runs entirely in your browser. Files you open or paste, and your projects, are processed on your device and never uploaded. Autosave uses your browser\'s storage (IndexedDB) on this device only. The site is served as static files by Cloudflare Pages; like any web host, Cloudflare receives standard request information (such as IP address and browser type) when you load the site. Plotevia itself adds no analytics, cookies or trackers.';

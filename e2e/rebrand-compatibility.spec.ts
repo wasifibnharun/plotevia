@@ -227,7 +227,11 @@ test.describe('Plotevia Rebrand & Backward Compatibility Suite', () => {
     const aboutDialog = page.getByRole('dialog');
     await expect(aboutDialog).toContainText('Plotevia v1.1.0');
     await expect(aboutDialog).toContainText('Scientific graphing, beautifully simple.');
-    expect(await aboutDialog.locator('a').count()).toBe(0);
+    await expect(aboutDialog.locator('a')).toHaveCount(1);
+    await expect(aboutDialog.locator('a').first()).toHaveAttribute(
+      'href',
+      'https://github.com/wasifibnharun/plotevia',
+    );
     await page.keyboard.press('Escape');
 
     // Privacy modal

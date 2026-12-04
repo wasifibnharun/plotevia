@@ -8,7 +8,7 @@
 - **Plot engine (`plotly.js-basic-dist-min`):** Selected `4.3.1` (MIT) loaded via dynamic `import()` (`372.58 KB` gzip lazy chunk) with SVG `scatter` traces (`scattergl` excluded) to preserve vector SVG exports.
 - **Strict CSP without `unsafe-eval`:** [`public/_headers`](../public/_headers) and Vite preview enforce `script-src 'self'`. Zod is configured with `z.config({ jitless: true })` in [`src/domain/project.ts`](../src/domain/project.ts) and [`src/main.tsx`](../src/main.tsx) to avoid `new Function` JIT probes under Firefox CSP.
 - **Vite preview IPv4 bind:** [`package.json`](../package.json) binds `vite preview --host 127.0.0.1 --port 4173 --strictPort` for reliable Playwright readiness checks on Windows and Linux.
-- **Repository URL placeholder safety:** [`src/config/brand.ts`](../src/config/brand.ts) centralizes `REPO_URL` (`null` until public visibility is enabled), hiding the UI link instead of exposing a private or dead URL.
+- **Repository URL configuration:** [`src/config/brand.ts`](../src/config/brand.ts) centralizes `REPO_URL` (`https://github.com/wasifibnharun/plotevia`) surfaced cleanly in [`InfoModal.tsx`](../src/components/InfoModal.tsx).
 
 ---
 

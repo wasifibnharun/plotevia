@@ -1,10 +1,11 @@
 # Plotevia — Scientific Graphing, Beautifully Simple
 
+[![CI](https://github.com/wasifibnharun/plotevia/actions/workflows/ci.yml/badge.svg)](https://github.com/wasifibnharun/plotevia/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Architecture: Zero-Backend Static SPA](https://img.shields.io/badge/Architecture-Zero--Backend%20Static%20SPA-0ea5e9.svg)](#privacy--local-processing)
 [![Security: Strict CSP (No unsafe-eval)](https://img.shields.io/badge/CSP-No%20unsafe--eval-16a34a.svg)](public/_headers)
 
-**Live Web App:** [https://plotevia.pages.dev/](https://plotevia.pages.dev/)
+**Live Web App:** [https://plotevia.pages.dev/](https://plotevia.pages.dev/) · **Source Repository:** [https://github.com/wasifibnharun/plotevia](https://github.com/wasifibnharun/plotevia)
 
 **Plotevia** is a free, open-source, zero-account, privacy-first browser scientific graphing workspace for turning experimental measurements into clean XY charts, numerically stable OLS regressions, and report-grade exports—without leaving your browser.
 
@@ -112,6 +113,16 @@ Plotevia builds to a self-contained static bundle in `dist/` with strict CSP hea
 - **Build output directory:** `dist`
 - **Environment variables:** None required
 - **Analytics:** Keep Cloudflare Web Analytics disabled to preserve the zero-tracker guarantee
+
+---
+
+## Contributing & Reporting Issues
+
+Contributions, numerical bug reports, and accessibility improvements are welcome!
+
+- **Engineering rules & architecture:** Read [`AGENTS.md`](AGENTS.md), [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), and [`docs/SCIENTIFIC_METHODOLOGY.md`](docs/SCIENTIFIC_METHODOLOGY.md) before modifying parsers, numerical solvers, or persistence code.
+- **Required checks before opening a PR:** Ensure `npm run verify` and `npm run test:e2e` pass cleanly with zero console errors or weakened assertions.
+- **Reporting bugs or numerical edge cases:** Open an issue on [GitHub Issues](https://github.com/wasifibnharun/plotevia/issues) with minimal tabular sample inputs (no sensitive data), expected vs observed values, and browser version.
 
 ---
 

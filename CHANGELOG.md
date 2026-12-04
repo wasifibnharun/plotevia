@@ -5,7 +5,7 @@ All notable changes to Plotevia are documented in this file.
 ## [1.1.0] — 2026-12-03
 
 ### Added
-- **Plotevia Brand & Visual Identity:** Introduced the Plotevia brand (`Scientific graphing, beautifully simple.`), custom vector logo/favicon (`public/logo.svg`, `public/favicon.svg`), touch icon (`public/apple-touch-icon.png`), Open Graph preview card (`public/og-card.png`), and `.plotevia.json` project exports.
+- **Plotevia Brand & Visual Identity:** Introduced the Plotevia brand (`Scientific graphing, beautifully simple.`), custom vector logo/favicon (`public/logo.svg`, `public/favicon.svg`), touch icon (`public/apple-touch-icon.png`), Open Graph preview card (`public/og-card.png`), configured public repository link (`REPO_URL`), and `.plotevia.json` project exports.
 - **Bounded XLSX Inspection & Diagnostics:** Added ZIP entry (`≤ 500`) and streaming inflated-byte (`≤ 50 MiB`) guards in `src/features/import/xlsxSafe.ts`, lazy single-sheet parsing via `read-excel-file`, and preservation of `<c t="e">` formula errors (`#DIV/0!`, etc.).
 - **Source Row Provenance:** Tracked original 1-based input row numbers across table additions, deletions, X-sorting, Plotly hover tooltips, and long-format CSV exports.
 - **Accessibility & Modal Focus Management:** Added `Tab`/`Shift+Tab` trapping and `Escape` focus restoration via `useDialogFocus`, coalesced single-step undo for consecutive edits in the same text field, `≥ 44×44 px` mobile touch targets, and an outer shell `ErrorBoundary`.
